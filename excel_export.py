@@ -95,8 +95,16 @@ def kies_aanbevolen(V, d):
 def schrijf_excel(res, pad):
     I = res["I"]
     wb = openpyxl.load_workbook(pad)
+    # Zonder gewichtensweep (--geen-sweep) blijft het E7-blad van de vorige run staan (E7 hangt enkel af van de
+    # staffing en de roosters van departement A, niet van E8-E10), samen met zijn conclusie in Overzicht.
+    behoud_e7 = not res.get("sweep") and "E7_Afwegingen" in wb.sheetnames
+    if behoud_e7 and "Overzicht" in wb.sheetnames:
+        for row in wb["Overzicht"].iter_rows(values_only=True):
+            v = row[0]
+            if isinstance(v, str) and v.startswith("• Afwegingen (E7"):
+                res["e7_oud"] = v[2:] + " [E7 uit de vorige run met gewichtensweep]"
     for naam in list(wb.sheetnames):
-        if not (naam.startswith("In_") or naam == "gegeven"):
+        if not (naam.startswith("In_") or naam == "gegeven" or (behoud_e7 and naam == "E7_Afwegingen")):
             del wb[naam]
     # Case D-referentie uit het herkomstblad (ter controle van E1)
     ref_d = {}
@@ -533,6 +541,8 @@ def schrijf_excel(res, pad):
     vooraan = ["Overzicht", "Keuzes_en_motivatie"]
     inputs = [n for n in namen if n.startswith("In_") or n == "gegeven"]
     rest = [n for n in namen if n not in vooraan and n not in inputs]
+    import re
+    rest.sort(key=lambda n: int(re.match(r"E(\d+)", n).group(1)) if re.match(r"E(\d+)", n) else 99)
     wb._sheets = [wb[n] for n in vooraan + inputs + rest]
     wb.active = 0
     wb.calculation.fullCalcOnLoad = True
@@ -693,21 +703,25 @@ def schrijf_sweep(wb, res):
 
 def schrijf_vraag(wb, res):
     ws = wb.create_sheet("E8_Vraaggevoeligheid")
-    breedtes(ws, [40, 8, 14, 18, 10, 12, 14, 14, 14, 14, 16, 14, 14, 14, 30])
+    breedtes(ws, [42, 11, 8, 12, 16, 10, 12, 14, 14, 14, 14, 16, 14, 14, 14, 30])
     r = tekst(ws, 1, "E8  -  Gevoeligheid voor de vraag (feedback: geen buffer in het rooster, test een veranderende vraag apart)",
               TITEL, 15)
     r = tekst(ws, r, "De staffing (lijnen van case D + Giano, incl. aanwervingen en overplaatsingen) blijft vast; enkel de vraag "
-                     "(minimum van case C) of de afwezigheid verandert. Elk scenario is een exact ILP-rooster met de gewichten "
+                     "of de afwezigheid verandert. Twee vraag-bases: 'bij SL' = de vraag bij het service level 66%/55% (= case C, "
+                     "piekdag) en 'gemiddeld' = de gemiddelde vraag (service level 50%, piekdag, uit de bufferanalyse). Telkens "
+                     "onafgeronde vraag x factor, één keer naar boven afgerond. De gemiddelde vraag ligt ongeveer 6% onder de vraag "
+                     "bij SL: 'gemiddelde vraag +10%' is dus minder dan 'vraag bij SL +10%'. Elk scenario is een exact ILP-rooster met de gewichten "
                      "van tabel 9.18 (gap 1%). Zo zie je hoeveel 'speling' de staffing heeft zonder dat die buffer in het "
                      "rooster zelf als vraag ingebouwd is. Extra afwezigheid: elke niet-verlofdag wordt met 5% kans een "
                      "afwezigheidsdag (vaste seed), bovenop het gevraagde verlof.", kolommen=15, hoogte=75)
-    rows = [[v["scenario"], v["dept"], v["factor"], "/".join(map(str, v["minr"])), v["tekort"] + v["tekort_t1"],
+    rows = [[v["scenario"], "gemiddeld" if v.get("bron") == "gem" else "bij SL", v["dept"], v["factor"],
+             "/".join(map(str, v["minr"])), v["tekort"] + v["tekort_t1"],
              v["diensten_met_tekort"], v["boven_min"], v["bezettingsgraad"], v["uren_onbenut"], v["kost_onbenut"],
              v["kost"] * 13, v["gem_voorkeur_per_dag"], v["eerlijkheid"], v["afstand_pct"], v["status"]] for v in res["vraag"]]
-    r = tabel(ws, r + 1, ["Scenario", "Dept", "Factor vraag", "Minimum E/L/N", "Tekort", "Diensten met tekort",
+    r = tabel(ws, r + 1, ["Scenario", "Vraag-basis", "Dept", "Factor vraag", "Minimum E/L/N", "Tekort", "Diensten met tekort",
                           "Boven minimum", "Bezettingsgraad", "Onbenutte uren", "Onbenut (EUR, 4 w)", "Personeelskost jaar",
                           "Gem. aversie", "Eerlijkheid", "Afstand cyclisch", "Status solver"], rows,
-              fmt=[None, None, "0%", None, "0", "0", "0", "0.0%", "#,##0", "#,##0", "#,##0", "0.00", "0.0", "0.0%", None])
+              fmt=[None, None, None, "0%", None, "0", "0", "0", "0.0%", "#,##0", "#,##0", "#,##0", "0.00", "0.0", "0.0%", None])
     for c in vraag_tekst(res):
         r = tekst(ws, r, "• " + c, kolommen=15, hoogte=45)
 
@@ -770,6 +784,8 @@ def conclusies(res):
                      f"bezetting ({e['boven_min']} diensten boven het minimum). Advies: beslis over de aanwervingen op basis "
                      "van deze grafieken (hoeveel extra zorg wil het ziekenhuis betalen?) in plaats van alle lijnen van case D "
                      "automatisch extern in te vullen.")
+    if not res.get("sweep") and res.get("e7_oud"):
+        c.append(res["e7_oud"])
     if res.get("buffersweep"):
         c += buffer_kern(res)
     if res.get("gevoelig_giano"):
@@ -902,7 +918,7 @@ def keuzes(res):
         ("Gewichtensweep", "Prijs van een punt = helling van de efficiënte grens: regressie van de kost op patiënt- en verpleegkundigenpunten over de Pareto-roosters zonder tekort.",
          "Pareto-efficiënt = geen ander rooster is goedkoper én beter voor patiënten én voor verpleegkundigen. Enkel die punten zijn echte keuzes.",
          "De tabel 'Richtingen' geeft concrete alternatieven: goedkoopst, meeste patiënt- of verpleegkundigentevredenheid, dichtst bij cyclisch, evenwicht."),
-        ("Vraaggevoeligheid", "[feedback] E8: vraag -10%, +10%, +20%, +25% en 5% extra afwezigheid, met vaste staffing.",
+        ("Vraaggevoeligheid", "[feedback] E8: vraag bij het service level (= case C) -10%, +10%, +20%, +25%; gemiddelde vraag (service level 50%) +0%, +10%, +20%; en 5% extra afwezigheid, met vaste staffing. Telkens onafgeronde vraag x factor, één keer naar boven afgerond.",
          "Prof: 'behandel de vraag als vast en zeg daarna wat er gebeurt als ze verandert'.", ""),
         ("Buffer", "[nieuw] E9: buffer van case D 0, 10, 15, 20 en 25% (5% geeft dezelfde lijnen als 10%). Per buffer nieuwe lijnen (zelfde methode als case D, type-1-eis ceil(1 x (1 + buffer))), Giano met overplaatsing en een exact ILP-maandrooster; het rooster dekt altijd enkel het minimum van case C.",
          "Prof: 'is 25% genoeg? Dat weet je pas na case E'. " + onbenut_zin(res) + "De sweep toont wat elke stap buffer kost en oplevert.",
@@ -978,13 +994,13 @@ def maak_grafieken(res, map_):
     plt.close(fig)
     gemaakt.append(p)
     # vraaggevoeligheid
-    sc = [v for v in res["vraag"] if v["ziek"] == 0]
+    sc = [v for v in res["vraag"] if v["ziek"] == 0 and v.get("bron", "sl") == "sl"]
     if sc:
         fig, ax = plt.subplots(figsize=(7, 4.5), dpi=150)
         for d, kl in zip(DEPTS, ("#257de0", "#f47230", "#00b894", "#6a4ce2")):
             pts = sorted((v["factor"], v["tekort"] + v["tekort_t1"]) for v in sc if v["dept"] == d)
             ax.plot([100 * (p[0] - 1) for p in pts], [p[1] for p in pts], marker="o", lw=2, c=kl, label=f"Dept {d}")
-        ax.set_xlabel("Change in demand vs minimum of case C (%)")
+        ax.set_xlabel("Change in demand at service level 66%/55% (= case C), %")
         ax.set_ylabel("Shortages (nurse shifts, 4 weeks)")
         ax.set_title("Demand sensitivity with fixed staffing", loc="left", fontsize=11)
         ax.legend(frameon=False)

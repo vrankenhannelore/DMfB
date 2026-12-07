@@ -195,6 +195,31 @@ def main():
     rij = schrijf_tabel(ws, rij + 1, ["Dept", "Early (E)", "Late (L)", "Night (N)"],
                         [[d] + vraag_c[d] for d in DEPTS])
 
+    # --- Bufferanalyse: GEMIDDELDE vraag per dienst (service level 50%) op de piekdag -----
+    # Buf_Vraag: per dept x dag x blok de gemiddelde vraag (kolom H, WU) en de vraag bij het
+    # service level (kolom M, WU = de workload van C_Model). Per dienst: piekdag en zwaarste blok,
+    # net als case C. Enkel gebruikt in E8 (gevoeligheid voor de vraag).
+    ba = openpyxl.load_workbook(os.path.join(BRON, "Buffer_analyse.xlsx"), data_only=True)["Buf_Vraag"]
+    rk = zoek_rij(ba, "Dept")
+    gem, sl = {}, {}
+    DI = {"Early": 0, "Late": 1, "Night": 2}
+    rr = rk + 1
+    while ba.cell(rr, 1).value in DEPTS:
+        d, s_ = ba.cell(rr, 1).value, DI[ba.cell(rr, 4).value]
+        gem.setdefault(d, [0.0] * 3)
+        sl.setdefault(d, [0.0] * 3)
+        gem[d][s_] = max(gem[d][s_], ba.cell(rr, 8).value / 100)
+        sl[d][s_] = max(sl[d][s_], ba.cell(rr, 13).value / 100)
+        rr += 1
+    for d in DEPTS:          # controle: vraag bij SL uit de bufferanalyse = onafgeronde vraag van case C
+        assert all(abs(a - b) < 1e-6 for a, b in zip(sl[d], vraag_c[d])), f"Buf_Vraag past niet bij case C ({d})"
+    vraag_gem = gem
+    ws.cell(rij, 1, "BUFFERANALYSE (Buffer_analyse.xlsx, blad Buf_Vraag)  ->  GEMIDDELDE vraag per dienst op de piekdag "
+                    "(service level 50%, geen veiligheidsmarge), onafgerond. Enkel gebruikt in E8 als scenario "
+                    "'gemiddelde vraag'.").font = VET
+    rij = schrijf_tabel(ws, rij + 1, ["Dept", "Early (E)", "Late (L)", "Night (N)"],
+                        [[d] + vraag_gem[d] for d in DEPTS])
+
     # --- Case D: buffer, type-1 minimum, beleid S1 ---------------------------
     di = cd["D_Inputs"]
     buffer = di.cell(zoek_rij(di, "Availability buffer"), 2).value
@@ -239,10 +264,10 @@ def main():
         rows.append([d] + minbez[d] + [None, None, None])
     schrijf_tabel(ws, 11, ["Dept", "Min E", "Min L", "Min N", "Cycl E", "Cycl L", "Cycl N"], rows)
     # onafgeronde vraag van case C (kolommen K-M), basis voor eenmaal afronden
-    schrijf_tabel(ws, 11, ["Dept", "Vraag C E", "Vraag C L", "Vraag C N"],
-                  [[d] + vraag_c[d] for d in DEPTS], kolom=11)
+    schrijf_tabel(ws, 11, ["Dept", "Vraag C E", "Vraag C L", "Vraag C N", "Gem. vraag E", "Gem. vraag L", "Gem. vraag N"],
+                  [[d] + vraag_c[d] + vraag_gem[d] for d in DEPTS], kolom=11)
     ws["A16"] = ("Min = case C: de VRAAG die het maandrooster moet dekken (tekort wordt zwaar bestraft) = ROUNDUP(vraag C). "
-                 "Vraag C (L-N) = onafgeronde vraag op de piekdag (C_Dept_X_9h). Cycl = FORMULE, enkel voor de staffing (roosterlijnen): "
+                 "Vraag C (L-N) = onafgeronde vraag op de piekdag (C_Dept_X_9h); Gem. vraag (O-Q) = gemiddelde vraag (service level 50%) op de piekdag, enkel voor E8. Cycl = FORMULE, enkel voor de staffing (roosterlijnen): "
                  "eenmaal_afronden = 1 -> AFRONDEN.NAAR.BOVEN(vraag C x (1 + buffer)), één keer afronden; "
                  "= 0 -> AFRONDEN.NAAR.BOVEN(min x (1 + buffer)) zoals case D (dubbel afgerond). "
                  "In het maandrooster telt elke verpleegkundige boven het minimum als overbezetting (buffer_rooster = 0, feedback prof).")
@@ -376,7 +401,7 @@ def main():
     schrijf_tabel(ws, rij + 1, ["Parameter", "Waarde", "Betekenis", "Waarom?"], fb)
     for rr in range(rij + 2, rij + 2 + len(fb)):
         ws.cell(rr, 2).fill = GEEL
-    breedtes(ws, [18, 12, 12, 12, 12, 12, 12, 4, 60, 4, 8, 11, 11, 11])
+    breedtes(ws, [18, 12, 12, 12, 12, 12, 12, 4, 60, 4, 8, 11, 11, 11, 12, 12, 12])
     # Notities van de groep (uit hun versie van Case_E.xlsx) behouden
     for rr in range(1, ws.max_row + 1):
         if ws.cell(rr, 1).value == "W_cyclisch":

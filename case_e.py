@@ -212,13 +212,16 @@ def lees_inputs():
     I["t1_min_cyclisch"] = math.ceil(round(I["t1_min_rooster"] * (1 + I["buffer"]), 9))
     I["factor_6u"] = I["betaalde_uren"][1] / I["betaalde_uren"][0]
     r = zoek_rij(ws, "Dept")
-    I["min"], I["cyc"], I["vraag_c"] = {}, {}, {}
+    I["min"], I["cyc"], I["vraag_c"], I["vraag_gem"] = {}, {}, {}, {}
     for i in range(4):
         d = ws.cell(r + 1 + i, 1).value
         I["min"][d] = [getal(ws.cell(r + 1 + i, k).value) for k in (2, 3, 4)]
         # onafgeronde vraag van case C (kolom L-N, naast 'Dept' in kolom K)
         if ws.cell(r, 11).value == "Dept" and ws.cell(r + 1 + i, 11).value == d:
             I["vraag_c"][d] = [getal(ws.cell(r + 1 + i, k).value) for k in (12, 13, 14)]
+            g = [getal(ws.cell(r + 1 + i, k).value) for k in (15, 16, 17)]
+            if all(x is not None for x in g):
+                I["vraag_gem"][d] = g                  # gemiddelde vraag (SL 50%), enkel voor E8
     r = zoek_rij(ws, "Type_dienst")
     I["loon"] = {}
     for i in range(6):
@@ -291,6 +294,22 @@ def cyclische_eis(I, d, buffer):
     round(.., 9) vangt zwevendekommafouten op (bv. 4 x 1,25 = 5,000000001 mag geen 6 worden)."""
     basis = I["vraag_c"][d] if I["eenmaal_afronden"] and d in I["vraag_c"] else I["min"][d]
     return [math.ceil(round(m * (1 + buffer), 9)) for m in basis]
+
+
+def vraag_scenario(I, d, f, bron="sl"):
+    """Minimum per dienst voor een scenario van E8.
+    bron 'sl' : vraag bij het service level (= vraag van case C) x f
+    bron 'gem': gemiddelde vraag (service level 50%) x f
+    Telkens de ONAFGERONDE vraag (piekdag) x f en dan één keer naar boven afronden (eenmaal_afronden).
+    Met eenmaal_afronden = 0 (of zonder onafgeronde vraag) de oude manier: afgerond minimum x f, naar het
+    dichtste geheel (bij +25% naar boven, = cyclische eis van case D)."""
+    if bron == "gem":
+        return [math.ceil(round(x * f, 9)) for x in I["vraag_gem"][d]]
+    if I["eenmaal_afronden"] and d in I["vraag_c"]:
+        return [math.ceil(round(x * f, 9)) for x in I["vraag_c"][d]]
+    if abs(f - 1.25) < 1e-9:
+        return cyclische_eis(I, d, 0.25)
+    return [int(math.floor(m * f + 0.5)) for m in I["min"][d]]
 
 
 def controleer_inputs(I):
@@ -1855,10 +1874,17 @@ def los_op():
 
     # ---------------- E8: gevoeligheid voor de vraag -------------------------
     print("\n=== E8 gevoeligheid voor de vraag (ILP, staffing vast) ===")
-    scen = [("Vraag -10%", 0.9, 0.0), ("Basis (minimum case C)", 1.0, 0.0), ("Vraag +10%", 1.1, 0.0),
-            ("Vraag +20%", 1.2, 0.0), ("Vraag +25% (= cyclische eis case D)", 1.25, 0.0),
-            ("Extra afwezigheid 5% (ziekte), vraag basis", 1.0, 0.05)]
-    for naam, f, ziek in scen:
+    # 'sl' = vraag bij het service level (66%/55%, = case C); 'gem' = gemiddelde vraag (service level 50%)
+    scen = [("Vraag bij SL -10%", 0.9, 0.0, "sl"), ("Basis: vraag bij SL (minimum case C)", 1.0, 0.0, "sl"),
+            ("Vraag bij SL +10%", 1.1, 0.0, "sl"), ("Vraag bij SL +20%", 1.2, 0.0, "sl"),
+            ("Vraag bij SL +25% (= cyclische eis case D)", 1.25, 0.0, "sl"),
+            ("Gemiddelde vraag (SL 50%)", 1.0, 0.0, "gem"), ("Gemiddelde vraag +10%", 1.1, 0.0, "gem"),
+            ("Gemiddelde vraag +20%", 1.2, 0.0, "gem"),
+            ("Extra afwezigheid 5% (ziekte), vraag bij SL", 1.0, 0.05, "sl")]
+    if not I["vraag_gem"]:
+        print("  ! gemiddelde vraag ontbreekt (In_Parameters O-Q): scenario's 'gemiddelde vraag' overgeslagen")
+        scen = [x for x in scen if x[3] != "gem"]
+    for naam, f, ziek, bron in scen:
         for d in DEPTS:
             actief = res["toew"][d]["actief"]
             if ziek:
@@ -1870,8 +1896,7 @@ def los_op():
                         if not v[dg] and rnd.random() < ziek:
                             v[dg] = True
                     n["verlof"] = v
-            # afronden naar het dichtste geheel (bij +25% = cyclische eis van case D, zelfde afronding als E1)
-            minb = cyclische_eis(I, d, f - 1) if f == 1.25 else [int(math.floor(m * f + 0.5)) for m in I["min"][d]]
+            minb = vraag_scenario(I, d, f, bron)
             ro = Rooster(I, d, actief, min_bezetting=minb)
             try:
                 R, status, tt, _, _ = ro.ilp(tijd_kort(ilp_tijd), gap=max(gap, 0.01))
@@ -1880,7 +1905,7 @@ def los_op():
                 R, _ = ro.automatisch(ro.verticaal())
                 status, tt = "heuristiek", 0
             e = ro.evalueer(R)
-            res["vraag"].append(dict(scenario=naam, factor=f, ziek=ziek, dept=d, minr=minb, status=status, rekentijd=tt, **{
+            res["vraag"].append(dict(scenario=naam, factor=f, ziek=ziek, bron=bron, dept=d, minr=minb, status=status, rekentijd=tt, **{
                 k: e[k] for k in ("tekort", "tekort_t1", "diensten_met_tekort", "boven_min", "bezettingsgraad", "uren_onbenut",
                                   "kost_onbenut", "kost", "vt_per_dag", "gem_voorkeur_per_dag", "eerlijkheid", "afstand_pct",
                                   "uren_over")}))
