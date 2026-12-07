@@ -175,14 +175,35 @@ def main():
     rij = schrijf_tabel(ws, rij + 1, ["Dept", "Early (E)", "Late (L)", "Night (N)"],
                         [[d] + minbez[d] for d in DEPTS])
 
+    # --- Case C: ONAFGERONDE vraag per dienst (piekdag) ----------------------
+    # C_Dept_X_9h rij 'Nurses' = WU/100 per blok op de piekdag (nog niet afgerond);
+    # de rij eronder ('Requirement') is ROUNDUP. Dienst = zwaarste blok, zoals
+    # C_Overzicht: Early = MAX(06-09, 09-12, 12-15), Late = MAX(15-18, 18-21),
+    # Night = MAX(21-24, 00-03, 03-06). Nodig om maar EEN keer af te ronden (in D).
+    vraag_c = {}
+    for d in DEPTS:
+        cw = abc[f"C_Dept_{d}_9h"]
+        rn = zoek_rij(cw, "Nurses")
+        blok = [cw.cell(rn, k).value for k in range(2, 10)]      # 00-03 .. 21-24
+        vraag_c[d] = [max(blok[2:5]), max(blok[5:7]), max(blok[7], blok[0], blok[1])]
+        # controle: naar boven afgerond moet dit exact het minimum van C_Overzicht geven
+        for v, m in zip(vraag_c[d], minbez[d]):
+            assert -(-v // 1) == m or abs(v - m) < 1e-9, f"onafgeronde vraag C {d} ({v}) past niet bij minimum {m}"
+    ws.cell(rij, 1, "CASE C  ->  ONAFGERONDE vraag per dienst op de piekdag (C_Dept_X_9h rij 'Nurses', vóór ROUNDUP). "
+                    "Naar boven afgerond = het minimum hierboven. Met eenmaal_afronden = 1 is de eis van D = "
+                    "ROUNDUP(deze vraag x (1 + buffer)): één keer afronden, op het einde.").font = VET
+    rij = schrijf_tabel(ws, rij + 1, ["Dept", "Early (E)", "Late (L)", "Night (N)"],
+                        [[d] + vraag_c[d] for d in DEPTS])
+
     # --- Case D: buffer, type-1 minimum, beleid S1 ---------------------------
     di = cd["D_Inputs"]
     buffer = di.cell(zoek_rij(di, "Availability buffer"), 2).value
     t1min_cyc = di.cell(zoek_rij(di, "Type 1 minimum per shift"), 3).value
     rr = zoek_rij(di, "Required nurses after buffer")
     cycbez = {di.cell(rr + 2 + i, 1).value: [di.cell(rr + 2 + i, k).value for k in (2, 3, 4)] for i in range(4)}
-    ws.cell(rij, 1, "CASE D  ->  cyclische bezetting = minimum x (1 + 25% buffer), naar boven afgerond; minstens 2 type-1 "
-                    "per dienst in het cyclisch rooster; beleid S1 (5 op / 2 af, geen identiek weekend).").font = VET
+    ws.cell(rij, 1, "CASE D (Excel, dubbel afgerond)  ->  cyclische bezetting = AFGEROND minimum x (1 + 25% buffer), opnieuw "
+                    "naar boven afgerond; minstens 2 type-1 per dienst in het cyclisch rooster; beleid S1 (5 op / 2 af, "
+                    "geen identiek weekend).").font = VET
     rij = schrijf_tabel(ws, rij + 1, ["Dept", "Early (E)", "Late (L)", "Night (N)"],
                         [[d] + cycbez[d] for d in DEPTS])
     bd = cd["D_Budget_2step"]
@@ -191,8 +212,8 @@ def main():
         if bd.cell(r, 1).value == "S1":
             s1.append([bd.cell(r, 4).value, bd.cell(r, 5).value, bd.cell(r, 6).value, bd.cell(r, 7).value,
                        bd.cell(r, 8).value, bd.cell(r, 9).value])
-    ws.cell(rij, 1, "CASE D  ->  resultaat S1 (twee-staps methode van Pedro). Ter controle: case_e.py rekent dit "
-                    "opnieuw uit en moet dezelfde aantallen en kost vinden.").font = VET
+    ws.cell(rij, 1, "CASE D  ->  resultaat S1 (twee-staps methode van Pedro). Ter controle: met eenmaal_afronden = 0 rekent "
+                    "case_e.py dit opnieuw uit en moet het dezelfde aantallen en kost vinden.").font = VET
     rij = schrijf_tabel(ws, rij + 1, ["Dept", "Lijnen (verpl.)", "Type 1", "Type 2", "Weekkost (EUR)", "Jaarkost (EUR)"], s1)
     breedtes(ws, [10, 16, 12, 12, 14, 14, 12, 12, 12, 16])
 
@@ -217,14 +238,21 @@ def main():
     for d in DEPTS:
         rows.append([d] + minbez[d] + [None, None, None])
     schrijf_tabel(ws, 11, ["Dept", "Min E", "Min L", "Min N", "Cycl E", "Cycl L", "Cycl N"], rows)
-    ws["I12"] = ("Min = case C: de VRAAG die het maandrooster moet dekken (tekort wordt zwaar bestraft). Cycl = FORMULE "
-                 "=AFRONDEN.NAAR.BOVEN(min x (1 + buffer)) zoals in case D: enkel gebruikt voor de staffing (roosterlijnen). "
+    # onafgeronde vraag van case C (kolommen K-M), basis voor eenmaal afronden
+    schrijf_tabel(ws, 11, ["Dept", "Vraag C E", "Vraag C L", "Vraag C N"],
+                  [[d] + vraag_c[d] for d in DEPTS], kolom=11)
+    ws["A16"] = ("Min = case C: de VRAAG die het maandrooster moet dekken (tekort wordt zwaar bestraft) = ROUNDUP(vraag C). "
+                 "Vraag C (L-N) = onafgeronde vraag op de piekdag (C_Dept_X_9h). Cycl = FORMULE, enkel voor de staffing (roosterlijnen): "
+                 "eenmaal_afronden = 1 -> AFRONDEN.NAAR.BOVEN(vraag C x (1 + buffer)), één keer afronden; "
+                 "= 0 -> AFRONDEN.NAAR.BOVEN(min x (1 + buffer)) zoals case D (dubbel afgerond). "
                  "In het maandrooster telt elke verpleegkundige boven het minimum als overbezetting (buffer_rooster = 0, feedback prof).")
 
     ws["A18"] = "Overige parameters"
     ws["A18"].font = VET
     par = [
         ["buffer", buffer, "Case D: beschikbaarheidsbuffer"],
+        ["eenmaal_afronden", 1, "1 = één keer afronden: eis D = ROUNDUP(onafgeronde vraag C x (1 + buffer)). "
+                                "0 = oude aanpak case D: ROUNDUP(ROUNDUP(vraag C) x (1 + buffer)), dubbel afgerond (144 lijnen)"],
         ["t1_min_rooster", 1, "Case (hoofdstuk 5): minstens 1 type-1 verpleegkundige per dienst en per dag (minimum in het maandrooster)"],
         ["t1_min_cyclisch", None, "Case D: FORMULE = 1 x (1 + buffer) naar boven afgerond = 2 type-1 per dienst in het cyclische rooster"],
         ["dagen_op", 5, "Case D, beleid S1: 5 dagen op / 2 af (voorkeur Annabelle + aanbeveling memo 2)"],
@@ -248,7 +276,9 @@ def main():
         ws.cell(5 + i, 7, f"=F{5 + i}*{ref['dagen_op']}/{ref['uren_per_fte_week']}")
     for i in range(4):
         for k, kol in enumerate("BCD"):
-            ws.cell(12 + i, 5 + k, f"=ROUNDUP({kol}{12 + i}*(1+{ref['buffer']}),0)")
+            raw = "LMN"[k]                                 # onafgeronde vraag C in kolom L-N
+            ws.cell(12 + i, 5 + k, f"=ROUNDUP(IF({ref['eenmaal_afronden']}=1,{raw}{12 + i},{kol}{12 + i})"
+                                   f"*(1+{ref['buffer']}),0)")
     ws[ref["t1_min_cyclisch"].replace("$", "")] = f"=ROUNDUP({ref['t1_min_rooster']}*(1+{ref['buffer']}),0)"
     ws[ref["factor_6u"].replace("$", "")] = "=F6/F5"
 
@@ -288,7 +318,7 @@ def main():
     ws.cell(rij, 1, "Budget 2026 (case B, 60% service level)").font = VET
     schrijf_tabel(ws, rij + 1, ["Dept", "Budget (EUR)"], [[d, budget[d]] for d in DEPTS])
     for rr in range(19, 34):
-        if ws.cell(rr, 1).value in ("t1_min_rooster", "horizon_dagen"):
+        if ws.cell(rr, 1).value in ("t1_min_rooster", "horizon_dagen", "eenmaal_afronden"):
             ws.cell(rr, 2).fill = GEEL
     breedtes(ws, [18, 12, 10, 10, 10, 12, 12, 4, 60])
 
@@ -336,7 +366,7 @@ def main():
          "Eigen aanname: overuren aan het gewone uurloon (geen toeslag); zet 1,5 voor een overurentoeslag van 50%."],
         ["mip_gap", 0.005, "relatieve tolerantie van het ILP (0,005 = 0,5% van het optimum)",
          "Feedback: tolerance gap 0,2 à 0,5 (gelezen als procent). Bespaart rekentijd, kost hoogstens 0,5% kwaliteit."],
-        ["ilp_tijdslimiet", 60, "seconden per ILP-rooster (basisrooster per departement)", "Veiligheidsgrens; meestal is HiGHS veel sneller klaar."],
+        ["ilp_tijdslimiet", 0, "seconden per ILP (0 = GEEN tijdslimiet)", "Geen limiet: elk ILP stopt pas als het bewezen binnen mip_gap ligt, zodat elke run dezelfde (juiste) roosters geeft. Een getal > 0 zet een veiligheidsgrens (E8-E10 hoogstens 30 s)."],
         ["sa_iteraties", 2000000, "aantal stappen van simulated annealing per departement", "Genoeg om de temperatuur rustig af te koelen (zie Keuzes)."],
         ["sa_T0", 20, "starttemperatuur simulated annealing", "Bij de start wordt een verslechtering van 20 strafpunten nog in ~37% van de gevallen aanvaard (diversificatie)."],
         ["sa_Teind", 0.05, "eindtemperatuur simulated annealing", "Op het einde worden bijna enkel verbeteringen aanvaard (intensificatie)."],
@@ -346,7 +376,7 @@ def main():
     schrijf_tabel(ws, rij + 1, ["Parameter", "Waarde", "Betekenis", "Waarom?"], fb)
     for rr in range(rij + 2, rij + 2 + len(fb)):
         ws.cell(rr, 2).fill = GEEL
-    breedtes(ws, [18, 12, 12, 12, 12, 12, 12, 4, 60])
+    breedtes(ws, [18, 12, 12, 12, 12, 12, 12, 4, 60, 4, 8, 11, 11, 11])
     # Notities van de groep (uit hun versie van Case_E.xlsx) behouden
     for rr in range(1, ws.max_row + 1):
         if ws.cell(rr, 1).value == "W_cyclisch":

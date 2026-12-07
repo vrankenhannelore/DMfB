@@ -14,10 +14,10 @@
 ## Draaien
 ```
 pip install numpy openpyxl "pulp==2.9.0" highspy matplotlib
-python case_e.py               # alles, ongeveer 11 minuten (4 processorkernen)
+python case_e.py               # alles, inclusief gewichtensweep E7 (duurt het langst)
 python case_e.py --snel        # korte test (kleine sweep), ongeveer 1 minuut
 python case_e.py --sweep 1000  # gewichtensweep met 1000 roosters (ongeveer 2x zo lang)
-python case_e.py --geen-sweep  # zonder blad E7
+python case_e.py --geen-sweep  # zonder blad E7, ongeveer 3 minuten
 python case_e.py --geen-buffersweep  # zonder blad E9
 python bouw_inputs.py          # enkel nodig als de bronbestanden veranderen
 ```
@@ -41,7 +41,7 @@ Na de vergelijking met de andere versie van case E (`Case_E_Versie_2`). De vorig
 - **Buffersweep**: de buffer van case D is 0, 10, 15, 20 en 25%. Per buffer: nieuwe lijnen, Giano met overplaatsing en een exact ILP-maandrooster voor alle afdelingen. De kost bevat ook het loon van wie in de floating pool zit. Bij 25% is het rooster hetzelfde als in E4/E5.
 - **Verlof weigerbaar**: een verlofdag mag ingepland worden tegen 100 strafpunten (tabel 9.18). De basisregel blijft "verlof altijd toegekend".
 - Grafiek: `grafieken/E9_buffer_cost_vs_coverage.png`.
-- Belangrijkste uitkomst: met verlof altijd toegekend geeft 25% buffer 99,4% gedekte diensten voor 5,50 M€ per jaar en 5.202 onbenutte uren per 4 weken. Mag verlof geweigerd worden, dan dekt 10% buffer alles (98,7% van het verlof toegekend) voor 5,11 M€: 394.000 € per jaar minder en 2.856 onbenutte uren.
+- Belangrijkste uitkomst (nog met dubbele afronding, zie 07/12): met verlof altijd toegekend geeft 25% buffer 99,4% gedekte diensten voor 5,50 M€ per jaar en 5.202 onbenutte uren per 4 weken. Mag verlof geweigerd worden, dan dekt 10% buffer alles (98,7% van het verlof toegekend) voor 5,11 M€: 394.000 € per jaar minder en 2.856 onbenutte uren.
 
 ## Toegevoegd op 01/12/2026 (namiddag): geen overuren (harde regel)
 Niemand werkt meer betaalde uren dan zijn doeluren, in alle methodes en scenario's (verticaal, automatisch, SA, ILP, E6 tot E9). Het cyclische referentierooster schrapt de diensten boven de doeluren waar de bezetting het hoogst is. Vorige versie (met overuren): `archief_versie_01dec_met_overuren/`. Rekentijd nu ongeveer 10 minuten (E7 duurt langer).
@@ -50,3 +50,10 @@ Niemand werkt meer betaalde uren dan zijn doeluren, in alle methodes en scenario
 - **Inleverbestand**: `case_e.py` vult na elke run het invulbestand van de cursus in en schrijft `Case_E_inleverbestand.xlsx`. Codes: 0 vrij, 1 Early, 2 Late, 3 Night. Nieuwe aanwervingen krijgen een personeelsnummer 301/302 + departement + volgend nummer.
 - **Blad E10_Gevoeligheid**: drempel van Giano (= F + H) van 1 tot 50, strafkosten voor wensen in Giano (andere dienst 5/8/10, dagwens 1/2/3/5) en minimum type 1 per dienst (0/1/2).
 - **E9** gaat nu tot 50% buffer (30, 40 en 50% erbij).
+
+## Toegevoegd op 07/12/2026: één keer afronden en geen tijdslimiet
+Na de bufferanalyse (`bronbestanden/Buffer_analyse.xlsx` en `Buffers in de zorgvraag.html`).
+- **Eén keer afronden**: case C rondde de vraag per dienst af (`C_Dept_X_9h` rij 13) en case D rondde na de 25% buffer opnieuw af (`D_Inputs` B13:D16). Nu is de eis van D = ROUNDUP(onafgeronde vraag C x (1 + buffer)). De onafgeronde vraag staat in `In_Parameters` L-N. Schakelaar `eenmaal_afronden` (gele cel): 1 = één keer afronden, 0 = oude dubbele afronding (geeft exact de 144 lijnen van case D). Service level 66%/55%, piekdag, 25% buffer en 5 op / 2 af blijven hetzelfde; het maandrooster dekt nog steeds het minimum van case C.
+- Geldt in E1 (lijnen), E6 (oude aanpak: bovengrens = cyclische eis D), E8 (vraag +25%) en E9 (buffersweep).
+- **Geen tijdslimiet** meer voor de ILP's (`ilp_tijdslimiet = 0`): elk ILP stopt pas als het bewezen binnen de gap ligt (0,5%, in E8-E10 1%), zodat elke run dezelfde roosters geeft. Uitzondering: de gewichtensweep E7 houdt een limiet van 20 s per rooster (zonder limiet duurt de sweep uren; het is een verkenning van afwegingen).
+- Resultaat (25% buffer, verlof altijd toegekend) oud -> nieuw: 144 -> 134 lijnen (A 45, B 27, C 24, D 38; type 1/2: 36/98), aanwervingen 20,25 -> 14,25 FTE, floating pool 0 -> 2, personeelskost 5,50 -> 5,31 M€ per jaar, gedekte diensten 99,4% -> 97,9%, onbenutte uren 5.202 -> 4.036 per 4 weken. Met verlof weigerbaar dekt 10% buffer alles voor 4,98 M€.

@@ -810,6 +810,17 @@ def vraag_tekst(res):
 
 
 # ----------------------------------------------------------------------------
+def onbenut_zin(res):
+    """Aandeel onbenutte personeelskost per departement bij de buffer van case D (E9, verlof toegekend)."""
+    bs, I = res.get("buffersweep"), res["I"]
+    rij = next((r for r in (bs or {}).get("rijen", []) if r["verlof_hard"] and abs(r["buffer"] - I["buffer"]) < 1e-9), None)
+    if not rij:
+        return ""
+    p = [100 * x["kost_onbenut"] / x["kost"] for x in rij["dept"].values() if x["kost"]]
+    return (f"In onze oplossing blijft met {100 * I['buffer']:.0f}% buffer {min(p):.0f}-{max(p):.0f}% van de personeelskost "
+            "per departement onbenut. ")
+
+
 def keuzes(res):
     I = res["I"]
     g = I["gewichten"]
@@ -831,7 +842,7 @@ def keuzes(res):
          "Een verbod is een contractbepaling; de wensen zitten al in de aversiescores.", ""),
         ("Bezetting", "[feedback] GEEN BUFFER in het maandrooster: de vraag = minimum van case C (A 9/9/7, B 6/6/4, C 5/5/3, D 8/8/6); elke verpleegkundige daarboven telt als overbezetting (buffer_rooster = 0).",
          "Prof: 'In case E werk je niet met buffers, je moet enkel de vraag invullen; behandel de vraag als vast en test daarna wat er gebeurt als ze verandert'. De buffer van case D (+25%) blijft wel in de STAFFING (aantal lijnen), want een cyclisch rooster moet afwezigheden opvangen.",
-         "Vroeger telde bezetting tot de cyclische eis (min. x 1,25) als 'buffer ingezet' en was die gratis. Die oude aanpak staat nog in E6 (buffer_rooster = 0,25). De veranderende vraag zit in E8."),
+         "Vroeger telde bezetting tot de cyclische eis van case D (ROUNDUP(vraag C x 1,25)) als 'buffer ingezet' en was die gratis. Die oude aanpak staat nog in E6 (buffer_rooster = 0,25). De veranderende vraag zit in E8."),
         ("Bezetting", f"Minstens {I['t1_min_rooster']:.0f} type-1 verpleegkundige per dienst in het maandrooster; {I['t1_min_cyclisch']} in het cyclische rooster.",
          "Hoofdstuk 5. Case D verhoogt dat met 25% (=2) voor de staffing.", ""),
         ("Uren", "9u-dienst = 8 betaalde uren, 6u Late = 6 betaalde uren. Een 5-dagenlijn Late = 0,75 FTE.",
@@ -846,7 +857,21 @@ def keuzes(res):
          "Prof: 'ook wie met verlof is kost geld; reken niet enkel de mensen die werken'. Basisuurloon = Early-weekloon / 8 (type 1: 20 EUR/u, type 2: 15 EUR/u). Jaar = 13 x 4 weken.",
          "De kolom 'Overuren' in E5 blijft staan als controle en is overal 0. De oude maatstaf (enkel gewerkte diensten) staat in E5 ter vergelijking."),
         ("Cyclisch rooster", "Beleid S1 uit case D: 5 dagen op / 2 af, geen identiek weekend; lijnen opnieuw berekend met de twee-staps methode van Pedro.",
-         "Voorkeur van Annabelle én aanbeveling van memo 2. " + ("Gecontroleerd: dezelfde aantallen lijnen en weekkost als ons Excel-model van case D." if I.get("ctrl_ok", True) else "LET OP: afwijking t.o.v. het Excel-model van case D."), ""),
+         "Voorkeur van Annabelle én aanbeveling van memo 2. " + (
+             "Eén keer afronden (eenmaal_afronden = 1): bewust andere lijnen dan ons Excel van case D (dat rondt dubbel af); "
+             "met eenmaal_afronden = 0 vindt het model exact de lijnen en weekkost van case D."
+             if I.get("eenmaal_afronden") and I.get("vraag_c") else
+             "Gecontroleerd: dezelfde aantallen lijnen en weekkost als ons Excel-model van case D." if I.get("ctrl_ok", True)
+             else "LET OP: afwijking t.o.v. het Excel-model van case D."), ""),
+        ("Cyclisch rooster", "Eis per dienst voor de roosterlijnen = ROUNDUP(onafgeronde vraag van case C x (1 + buffer)) "
+                             + ("(eenmaal_afronden = 1): één keer afronden, helemaal op het einde: " if I.get("eenmaal_afronden") and I.get("vraag_c")
+                                else "(eenmaal_afronden = 0 -> ROUNDUP(ROUNDUP(vraag C) x (1 + buffer)), zoals case D): ")
+                             + ", ".join(f"{d} {'/'.join(str(x) for x in I['cyc'][d])}" for d in DEPTS) + ".",
+         "Bufferanalyse: case C rondde de vraag af naar hele verpleegkundigen en case D rondde na de 25% buffer opnieuw af. "
+         "Een afgeronde uitkomst is een beslissing, geen nieuwe input; afronden hoort één keer. Service level, piekdag, 25% buffer "
+         "en 5 op / 2 af blijven hetzelfde.",
+         "Het maandrooster dekt nog steeds het minimum = ROUNDUP(vraag C) (A 9/9/7, B 6/6/4, C 5/5/3, D 8/8/6): dat is voor elke dienst "
+         "dezelfde, enige afronding."),
         ("Cyclisch rooster", "Part-timers krijgen een volledige 5-dagenlijn; hun extra vrije dagen worden pas in het maandrooster gepland.",
          "Sectie 6.4.", ""),
         ("Giano", "Stap 0-3 zoals in de case: budget per (type, startdag, dienst); score +10 / +5 / +1; niet toewijzen als score >= 10; volgorde type 1, Night, Early, Late; type 1 mag een type-2-lijn nemen.",
@@ -880,7 +905,7 @@ def keuzes(res):
         ("Vraaggevoeligheid", "[feedback] E8: vraag -10%, +10%, +20%, +25% en 5% extra afwezigheid, met vaste staffing.",
          "Prof: 'behandel de vraag als vast en zeg daarna wat er gebeurt als ze verandert'.", ""),
         ("Buffer", "[nieuw] E9: buffer van case D 0, 10, 15, 20 en 25% (5% geeft dezelfde lijnen als 10%). Per buffer nieuwe lijnen (zelfde methode als case D, type-1-eis ceil(1 x (1 + buffer))), Giano met overplaatsing en een exact ILP-maandrooster; het rooster dekt altijd enkel het minimum van case C.",
-         "Prof: 'is 25% genoeg? Dat weet je pas na case E'. In onze oplossing blijft met 25% buffer 16-23% van de personeelskost onbenut; de sweep toont wat elke stap buffer kost en oplevert.",
+         "Prof: 'is 25% genoeg? Dat weet je pas na case E'. " + onbenut_zin(res) + "De sweep toont wat elke stap buffer kost en oplevert.",
          "Wie bij een lage buffer geen lijn krijgt, gaat naar de floating pool (geen ontslagen) en wordt betaald: dat loon telt mee in de kost van het ziekenhuis. Bij 25% is het rooster exact dat van E4/E5."),
         ("Gevoeligheid", "[nieuw] E10: drempel van Giano 1 tot 50 (= F + H: straf voor aanwerven + straf voor naar de pool sturen), strafkosten voor wensen (andere dienst 5/8/10, dagwens 1/2/3/5) en minimum type 1 per dienst (0/1/2).",
          "Dit zijn eigen keuzes (de case geeft enkel voorbeelden: 'e.g. 10', 'e.g. 5', 'small penalty'). Een gevoeligheidsanalyse toont of de conclusie ervan afhangt.",
@@ -1064,7 +1089,7 @@ def schrijf_buffer(wb, res):
     ws = wb.create_sheet("E9_Buffer_en_verlof")
     breedtes(ws, [10, 22, 22, 9, 10, 10, 11, 8, 15, 11, 11, 9, 12, 15, 11, 11, 12, 16])
     r = tekst(ws, 1, "E9  -  Is 25% buffer nodig? Buffersweep (0-25%) en verlof altijd toegekend of weigerbaar", TITEL, 18)
-    r = tekst(ws, r, "Per buffer: cyclische eis = minimum van case C x (1 + buffer), naar boven afgerond, en type 1 = ceil(1 x "
+    r = tekst(ws, r, "Per buffer: cyclische eis = " + ("ONAFGERONDE vraag van case C" if I.get("eenmaal_afronden") and I.get("vraag_c") else "minimum van case C") + " x (1 + buffer), naar boven afgerond, en type 1 = ceil(1 x "
                      "(1 + buffer)) -> nieuwe roosterlijnen (case D, beleid S1) -> Giano met overplaatsing -> exact ILP-"
                      "maandrooster (gewichten tabel 9.18, gap 1%). Het maandrooster dekt altijd enkel het minimum van case C. "
                      "'Verlof weigerbaar': een verlofdag mag toch ingepland worden tegen 100 strafpunten (tabel 9.18). "

@@ -102,12 +102,14 @@ class InputFout(Exception):
 # =============================================================================
 # 0. HULPFUNCTIES
 # =============================================================================
-def solver(tijdslimiet=60, gap=None, threads=None):
-    """Kies een MILP-solver. HiGHS (pip install highspy) heeft de voorkeur:
+def solver(tijdslimiet=None, gap=None, threads=None):
+    """Kies een MILP-solver. tijdslimiet None of 0 = GEEN tijdslimiet: de solver
+    stopt pas als de oplossing bewezen binnen de gap ligt (reproduceerbaar). HiGHS (pip install highspy) heeft de voorkeur:
     snel en gratis. Anders CBC (zit bij de meeste pulp-installaties).
     gap = relatieve tolerantie (bv. 0.005 = stop zodra de oplossing bewezen
     binnen 0,5% van het optimum ligt)."""
     kandidaten = []
+    tijdslimiet = tijdslimiet or None                     # 0 -> geen limiet
     try:
         kandidaten.append(pulp.HiGHS(msg=False, timeLimit=tijdslimiet, gapRel=gap, threads=threads))
     except Exception:
@@ -123,6 +125,11 @@ def solver(tijdslimiet=60, gap=None, threads=None):
         except Exception:
             pass
     raise RuntimeError("Geen MILP-solver gevonden: pip install highspy")
+
+
+def tijd_kort(t):
+    """Tijdslimiet voor de extra ILP's (E8-E10): None blijft None (geen limiet), anders hoogstens 30 s."""
+    return None if not t else min(t, 30)
 
 
 def zoek_rij(ws, tekst, kolom=1, vanaf=1):
@@ -155,12 +162,12 @@ def getal(v, standaard=None):
 
 # Standaardwaarden: als een parameter ontbreekt of leeg is in Excel, valt het
 # model hierop terug (met een waarschuwing) i.p.v. te crashen.
-STANDAARD = dict(buffer=0.25, t1_min_rooster=1, dagen_op=5, horizon_dagen=28, max_werkdagen_week=6,
+STANDAARD = dict(buffer=0.25, eenmaal_afronden=1, t1_min_rooster=1, dagen_op=5, horizon_dagen=28, max_werkdagen_week=6,
                  max_opeenvolgend=6, uren_per_fte_week=40, weken_per_jaar=52, weekendfactor=1.35,
                  loon_late9u_T1=176, loon_late9u_T2=132,
                  W_tekort=100, W_voorkeur=1, W_overbezetting=20, W_cyclisch=1, W_eerlijkheid=5,
                  P_kan_niet=10, P_geen_voorkeur=5, P_dag=1, drempel=10, P_substitutie=3, voorkeur_nieuw=5,
-                 buffer_rooster=0.0, max_floating=0.02, overuren_factor=1.0, mip_gap=0.005, ilp_tijdslimiet=60,
+                 buffer_rooster=0.0, max_floating=0.02, overuren_factor=1.0, mip_gap=0.005, ilp_tijdslimiet=0,
                  sa_iteraties=2000000, sa_T0=20.0, sa_Teind=0.05, sweep_runs=500)
 
 
@@ -205,10 +212,13 @@ def lees_inputs():
     I["t1_min_cyclisch"] = math.ceil(round(I["t1_min_rooster"] * (1 + I["buffer"]), 9))
     I["factor_6u"] = I["betaalde_uren"][1] / I["betaalde_uren"][0]
     r = zoek_rij(ws, "Dept")
-    I["min"], I["cyc"] = {}, {}
+    I["min"], I["cyc"], I["vraag_c"] = {}, {}, {}
     for i in range(4):
         d = ws.cell(r + 1 + i, 1).value
         I["min"][d] = [getal(ws.cell(r + 1 + i, k).value) for k in (2, 3, 4)]
+        # onafgeronde vraag van case C (kolom L-N, naast 'Dept' in kolom K)
+        if ws.cell(r, 11).value == "Dept" and ws.cell(r + 1 + i, 11).value == d:
+            I["vraag_c"][d] = [getal(ws.cell(r + 1 + i, k).value) for k in (12, 13, 14)]
     r = zoek_rij(ws, "Type_dienst")
     I["loon"] = {}
     for i in range(6):
@@ -274,6 +284,15 @@ def lees_inputs():
     return I
 
 
+def cyclische_eis(I, d, buffer):
+    """Eis per dienst voor de cyclische roosterlijnen (case D) bij een gegeven buffer.
+    eenmaal_afronden = 1: ROUNDUP(onafgeronde vraag C x (1 + buffer))  -> één keer afronden, op het einde.
+    eenmaal_afronden = 0: ROUNDUP(ROUNDUP(vraag C) x (1 + buffer))     -> zoals ons Excel van case D (dubbel).
+    round(.., 9) vangt zwevendekommafouten op (bv. 4 x 1,25 = 5,000000001 mag geen 6 worden)."""
+    basis = I["vraag_c"][d] if I["eenmaal_afronden"] and d in I["vraag_c"] else I["min"][d]
+    return [math.ceil(round(m * (1 + buffer), 9)) for m in basis]
+
+
 def controleer_inputs(I):
     """Robuustheid (case F): vang datafouten op met een duidelijke boodschap.
     Herstelbare fouten worden verbeterd + gemeld (waarschuwing), echte fouten
@@ -299,7 +318,15 @@ def controleer_inputs(I):
             fouten.append(f"Minimale bezetting van departement {d} ontbreekt of is negatief (In_Parameters).")
         else:
             I["min"][d] = [int(math.ceil(m)) for m in I["min"][d]]
-            I["cyc"][d] = [math.ceil(round(m * (1 + I["buffer"]), 9)) for m in I["min"][d]]
+            v = I["vraag_c"].get(d)
+            if I["eenmaal_afronden"] and (v is None or any(x is None for x in v)):
+                w.append(f"Onafgeronde vraag van case C ontbreekt voor departement {d} (In_Parameters K-N): "
+                         "eis D wordt dubbel afgerond zoals in case D. Draai bouw_inputs.py.")
+                I["vraag_c"].pop(d, None)
+            elif v is not None and [int(math.ceil(round(x, 9))) for x in v] != I["min"][d]:
+                fouten.append(f"Departement {d}: onafgeronde vraag C {v} past niet bij het minimum {I['min'][d]} "
+                              "(naar boven afgerond moet dat gelijk zijn).")
+            I["cyc"][d] = cyclische_eis(I, d, I["buffer"])
         if not I["budget"].get(d):
             w.append(f"Budget van departement {d} ontbreekt: de budgettoets wordt overgeslagen.")
         ids = [n["id"] for n in I["verpl"][d]]
@@ -382,7 +409,7 @@ def case_d_lijnen(I, d):
     for s in SHIFTS:
         for w in range(7):
             m1 += pulp.lpSum(x[p, s] for p in range(7) if w in pat[p]) >= R[s]
-    m1.solve(solver(60))
+    m1.solve(solver(None))
     X = {s: round(sum(x[p, s].value() for p in range(7))) for s in SHIFTS}
 
     def kost(t, p, s):
@@ -397,7 +424,7 @@ def case_d_lijnen(I, d):
             m2 += pulp.lpSum(y[t, p, s] for t in (1, 2) for p in range(7) if w in pat[p]) >= R[s]
             m2 += pulp.lpSum(y[1, p, s] for p in range(7) if w in pat[p]) >= I["t1_min_cyclisch"]
         m2 += pulp.lpSum(y[t, p, s] for t in (1, 2) for p in range(7)) <= X[s]
-    m2.solve(solver(60))
+    m2.solve(solver(None))
     Y = {k: int(round(v.value())) for k, v in y.items() if v.value() and v.value() > 0.5}
     weekkost = sum(kost(t, p, s) * n for (t, p, s), n in Y.items())
     return dict(lijnen=Y, stap1=X, weekkost=weekkost,
@@ -590,7 +617,7 @@ def ilp_toewijzing(I, d, lijnen):
     for j, c in enumerate(comps):
         m += (pulp.lpSum(verpl[i]["rate"] * a[i, j][0] for i in range(len(verpl)) if (i, j) in a)
               + h[j] - o[j] == c["fte"])
-    m.solve(solver(60))
+    m.solve(solver(None))
     gekozen = [(i, j) for (i, j), (v, _, _) in a.items() if v.value() > 0.5]
     return dict(score=sum(a[k][2] for k in gekozen), n_toegewezen=len(gekozen),
                 subst=sum(verpl[i]["type"] != comps[j]["t"] for i, j in gekozen),
@@ -635,8 +662,11 @@ class Rooster:
         self.W.setdefault("W_pat", 0.0)
         self.minr = list(min_bezetting or I["min"][d])
         b = I["buffer_rooster"] if buffer_rooster is None else buffer_rooster
-        # bovengrens: daarboven telt elke verpleegkundige als overbezetting
-        self.boven = [math.ceil(round(m * (1 + b), 9)) for m in self.minr]
+        # bovengrens: daarboven telt elke verpleegkundige als overbezetting. Zonder aangepaste vraag
+        # (min_bezetting) = de cyclische eis van case D bij buffer b, met dezelfde afronding als E1
+        # (eenmaal_afronden); bij b = 0 is dat gewoon het minimum.
+        self.boven = (cyclische_eis(I, d, b) if min_bezetting is None
+                      else [math.ceil(round(m * (1 + b), 9)) for m in self.minr])
         self.t1min = int(I["t1_min_rooster"])
         self.maxw = int(I["max_werkdagen_week"])
         self.maxc = int(I.get("max_opeenvolgend") or 6)
@@ -1233,7 +1263,7 @@ class Rooster:
         return B, aanvaard / max(1, iteraties)
 
     # ---------- (d) EXACT ILP-model (benchmark) ----------------------------
-    def ilp(self, tijdslimiet=60, start=None, gap=None, optionele_nieuwe=False, threads=None):
+    def ilp(self, tijdslimiet=None, start=None, gap=None, optionele_nieuwe=False, threads=None):
         """Exact model met dezelfde doelfunctie en regels.
         optionele_nieuwe=True (gewichtensweep): het model beslist zelf welke
         aanwervingen van Giano echt nodig zijn (y_i = 1: aanwerven). Een
@@ -1499,7 +1529,7 @@ def pool_kost(I, pool):
 
 def buffersweep(I, basis_res, ilp_tijd, gap):
     """Is de 25%-buffer van case D nodig? (feedback prof: 'is 25% genoeg? Dat weet je pas na case E')
-    Per buffer b: cyclische eis = ceil(minimum x (1 + b)) en type-1-eis ceil(1 x (1 + b)) -> nieuwe
+    Per buffer b: cyclische eis = cyclische_eis(I, d, b) (ceil(onafgeronde vraag C x (1 + b)) bij eenmaal_afronden) en type-1-eis ceil(1 x (1 + b)) -> nieuwe
     lijnen (case D, S1) -> Giano met overplaatsing -> exact ILP-maandrooster per departement.
     Het maandrooster dekt altijd enkel het minimum van case C (geen buffer in het rooster).
     Telkens twee varianten: verlof altijd toegekend (regel van het ziekenhuis, sectie 6.2) en
@@ -1512,7 +1542,7 @@ def buffersweep(I, basis_res, ilp_tijd, gap):
         I2["waarschuwingen"] = []
         I2["buffer"] = b
         I2["t1_min_cyclisch"] = math.ceil(round(I["t1_min_rooster"] * (1 + b), 9))
-        I2["cyc"] = {d: [math.ceil(round(m * (1 + b), 9)) for m in I["min"][d]] for d in DEPTS}
+        I2["cyc"] = {d: cyclische_eis(I, d, b) for d in DEPTS}
         is_basis = abs(b - I["buffer"]) < 1e-9
         if is_basis:
             lijnen = {d: basis_res["D"][d] for d in DEPTS}
@@ -1532,7 +1562,7 @@ def buffersweep(I, basis_res, ilp_tijd, gap):
                     R, status, tt = ilp_basis[0], ilp_basis[2], ilp_basis[1]
                 else:
                     try:
-                        R, status, tt, _, _ = ro.ilp(min(ilp_tijd, 30), gap=max(gap, 0.01))
+                        R, status, tt, _, _ = ro.ilp(tijd_kort(ilp_tijd), gap=max(gap, 0.01))
                     except Exception as fout:
                         print(f"  ! buffer {b:.0%} {d}: ILP mislukt ({fout}), heuristiek gebruikt")
                         R, _ = ro.automatisch(ro.verticaal())
@@ -1618,7 +1648,7 @@ def gevoeligheid_type1(I, res, ilp_tijd, gap):
                 R, status = ilp_basis[0], ilp_basis[2]
             else:
                 try:
-                    R, status, _, _, _ = ro.ilp(min(ilp_tijd, 30), gap=max(gap, 0.01))
+                    R, status, _, _, _ = ro.ilp(tijd_kort(ilp_tijd), gap=max(gap, 0.01))
                 except Exception as fout:
                     print(f"  ! type 1 = {t} {d}: ILP mislukt ({fout}), heuristiek gebruikt")
                     R, _ = ro.automatisch(ro.verticaal())
@@ -1733,7 +1763,7 @@ def los_op():
     I = lees_inputs()
     print("Inputs gelezen en gecontroleerd.")
     gap = I["mip_gap"]
-    ilp_tijd = 20 if SNEL else int(I["ilp_tijdslimiet"])
+    ilp_tijd = 20 if SNEL else (int(I["ilp_tijdslimiet"]) or None)     # 0 = geen tijdslimiet
     sa_it = int(I["sa_iteraties"] // (4 if SNEL else 1))
     res = dict(I=I, oud=analyse_oud_rooster(I), D={}, ilp_toew={}, rooster={}, verg={}, gevoelig=[], vraag=[])
     # Representatieve maand? vakantie = gevraagde vrije dagen boven de normale vrije dagen van het contract
@@ -1840,11 +1870,11 @@ def los_op():
                         if not v[dg] and rnd.random() < ziek:
                             v[dg] = True
                     n["verlof"] = v
-            # afronden naar het dichtste geheel (bij +25% naar boven, = cyclische eis van case D)
-            minb = [math.ceil(round(m * f, 9)) if f == 1.25 else int(math.floor(m * f + 0.5)) for m in I["min"][d]]
+            # afronden naar het dichtste geheel (bij +25% = cyclische eis van case D, zelfde afronding als E1)
+            minb = cyclische_eis(I, d, f - 1) if f == 1.25 else [int(math.floor(m * f + 0.5)) for m in I["min"][d]]
             ro = Rooster(I, d, actief, min_bezetting=minb)
             try:
-                R, status, tt, _, _ = ro.ilp(min(ilp_tijd, 30), gap=max(gap, 0.01))
+                R, status, tt, _, _ = ro.ilp(tijd_kort(ilp_tijd), gap=max(gap, 0.01))
             except Exception as fout:
                 print(f"  ! {naam} {d}: ILP mislukt ({fout}), heuristiek gebruikt")
                 R, _ = ro.automatisch(ro.verticaal())
@@ -1880,7 +1910,7 @@ def los_op():
         depts = [x for x in str(arg_waarde("--sweep-dept", "".join(I["sweep_dept"]))).upper() if x in DEPTS] or ["A"]
         for d in depts:
             print(f"\n=== E7 gewichtensweep departement {d}: {n} roosters ===")
-            sw = gewichtensweep(I, d, res["toew"][d]["actief"], n, tijd=10 if SNEL else 20)
+            sw = gewichtensweep(I, d, res["toew"][d]["actief"], n, tijd=10 if SNEL else 20)   # E7: wel een limiet (20 s per rooster), anders duurt de sweep uren
             res["sweep"][d] = sw
             p = sw["prijzen"]
             print(f"  klaar in {sw['rekentijd']:.0f} s; {sum(r['pareto'] for r in sw['runs'])} Pareto-roosters")
