@@ -168,7 +168,9 @@ STANDAARD = dict(buffer=0.25, eenmaal_afronden=1, t1_min_rooster=1, dagen_op=5, 
                  W_tekort=100, W_voorkeur=1, W_overbezetting=20, W_cyclisch=1, W_eerlijkheid=5,
                  P_kan_niet=10, P_geen_voorkeur=5, P_dag=1, drempel=10, P_substitutie=3, voorkeur_nieuw=5,
                  buffer_rooster=0.0, max_floating=0.02, overuren_factor=1.0, mip_gap=0.005, ilp_tijdslimiet=0,
-                 sa_iteraties=2000000, sa_T0=20.0, sa_Teind=0.05, sweep_runs=500)
+                 sa_iteraties=2000000, sa_T0=20.0, sa_Teind=0.05, sweep_runs=500,
+                 herorient_diensten=3, herorient_productiviteit=0.5, herorient_begeleiding=0.25,
+                 float_productiviteit=0.75)
 
 
 # =============================================================================
@@ -327,6 +329,14 @@ def controleer_inputs(I):
         fouten.append(f"buffer_rooster = {I['buffer_rooster']}: verwacht een waarde tussen 0 en 1.")
     if not (0 <= I["max_floating"] <= 0.2):
         fouten.append(f"max_floating = {I['max_floating']}: verwacht een aandeel tussen 0 en 0,2.")
+    if not (0 <= I["herorient_productiviteit"] <= 1):
+        fouten.append(f"herorient_productiviteit = {I['herorient_productiviteit']}: verwacht een fractie tussen 0 en 1.")
+    if I["herorient_diensten"] < 0:
+        fouten.append(f"herorient_diensten = {I['herorient_diensten']}: verwacht 0 of meer.")
+    if not (0 <= I["herorient_begeleiding"] <= 1):
+        fouten.append(f"herorient_begeleiding = {I['herorient_begeleiding']}: verwacht een fractie tussen 0 en 1.")
+    if not (0 <= I["float_productiviteit"] <= 1):
+        fouten.append(f"float_productiviteit = {I['float_productiviteit']}: verwacht een fractie tussen 0 en 1.")
     if not (0 <= I["mip_gap"] < 1):
         fouten.append(f"mip_gap = {I['mip_gap']}: verwacht een fractie (bv. 0,005 = 0,5%).")
     for (t, s), (wk, we) in I["loon"].items():
@@ -600,12 +610,15 @@ def giano_alle(I, lijnen_per_dept):
     res = {}
     for d in DEPTS:
         actief = [n for n in alle if n["lijn"] is not None and n["dept"] == d]
+        in_n = [n for n in actief if n["stap"] == "2b"]
         res[d] = dict(actief=actief, comps=comps[d], pool=[n for n in pool if n["herkomst"] == d],
                       overschot=sum(max(0.0, -c["rest"]) for c in comps[d]),
-                      in_=[n for n in actief if n["stap"] == "2b"],
-                      uit=[n for n in alle if n["herkomst"] == d and n["stap"] == "2b"])
+                      in_=in_n,
+                      uit=[n for n in alle if n["herkomst"] == d and n["stap"] == "2b"],
+                      herorient_kost=sum(herorientatiekost(I, n) for n in in_n))
     info = dict(plafond=plafond, pool=len(pool), eigen_totaal=eigen_totaal,
-                pct=len(pool) / eigen_totaal, boven_plafond=max(0, len(pool) - plafond))
+                pct=len(pool) / eigen_totaal, boven_plafond=max(0, len(pool) - plafond),
+                herorient_kost=sum(res[d]["herorient_kost"] for d in DEPTS))
     if info["boven_plafond"]:
         I["waarschuwingen"].append(f"Floating pool: {len(pool)} verpleegkundigen, meer dan het plafond van {plafond} "
                                    f"({100 * I['max_floating']:.0f}%). Zie E3.")
@@ -1538,6 +1551,26 @@ METHODEN = ["0. Cyclisch rooster D, enkel verlof en contracturen toegepast", "1.
 BUFFERS = [0.0, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]   # 5% geeft dezelfde lijnen als 10% (afronden naar boven)
 
 
+def basis_uurloon(I, n):
+    """Basisuurloon van een verpleegkundige type 1 of 2, uit het bestaande loonmodel."""
+    return I["loon"][(n["type"], 0)][0] / I["betaalde_uren"][0]
+
+
+def herorientatiekost(I, n):
+    """Eenmalige kost van een definitieve overplaatsing naar een ander departement."""
+    basis = basis_uurloon(I, n)
+    basis_t1 = I["loon"][(1, 0)][0] / I["betaalde_uren"][0]
+    return float(I["herorient_diensten"] * 8 * (
+        (1 - I["herorient_productiviteit"]) * basis
+        + I["herorient_begeleiding"] * basis_t1
+    ))
+
+
+def float_dienstkost(I, n):
+    """Eenmalige/productiviteitskost per dienst buiten het eigen departement (voor case F)."""
+    return float(8 * (1 - I["float_productiviteit"]) * basis_uurloon(I, n))
+
+
 def pool_kost(I, pool):
     """Contractloon (4 weken) van verpleegkundigen in de floating pool: zij staan op de loonlijst
     maar hebben geen lijn in een departement (geen ontslagen, feedback prof)."""
@@ -1572,7 +1605,8 @@ def buffersweep(I, basis_res, ilp_tijd, gap):
         pool = [n for d in DEPTS for n in toew[d]["pool"]]
         for hard in (True, False):
             rij = dict(buffer=b, verlof_hard=hard, eis={d: I2["cyc"][d] for d in DEPTS}, t1_cyc=I2["t1_min_cyclisch"],
-                       pool=len(pool), kost_pool=pool_kost(I, pool), dept={})
+                       pool=len(pool), kost_pool=pool_kost(I, pool),
+                       herorient_kost=sum(toew[d]["herorient_kost"] for d in DEPTS), dept={})
             for d in DEPTS:
                 actief = toew[d]["actief"]
                 ro = Rooster(I2, d, actief, verlof_hard=hard)
@@ -1651,6 +1685,29 @@ def gevoeligheid_giano(I, lijnen):
         m["basis"] = (naam[0] == "drempel" and naam[1] == I["drempel"]) or \
                      (naam[0] == "wensen" and naam[1] == (I["P_geen_voorkeur"], I["P_dag"]))
         uit[naam[0]].append(m)
+    return uit
+
+
+def gevoeligheid_herorientatie(I, lijnen):
+    """E10-sensitiviteit voor de eenmalige heroriënteringskost."""
+    toew, info = giano_alle(dict(I, waarschuwingen=[]), lijnen)
+    verhuisd = [n for d in DEPTS for n in toew[d]["in_"]]
+    pool_maand_kost = pool_kost(I, verhuisd)
+    uit = []
+    for e in (0.25, 0.50, 0.75):
+        for diensten in (1, 3, 5):
+            I2 = dict(I, herorient_productiviteit=e, herorient_diensten=diensten)
+            totaal = sum(herorientatiekost(I2, n) for n in verhuisd)
+            coefficient = sum(
+                8 * ((1 - e) * basis_uurloon(I2, n)
+                     + I2["herorient_begeleiding"] * I2["loon"][(1, 0)][0] / I2["betaalde_uren"][0])
+                for n in verhuisd
+            )
+            breakeven = pool_maand_kost / coefficient if coefficient > 0 else float("inf")
+            uit.append(dict(productiviteit=e, diensten=diensten, verhuisd=len(verhuisd),
+                            kost=totaal, pool_maand_kost=pool_maand_kost,
+                            goedkoper_dan_pool=totaal < pool_maand_kost,
+                            breakeven_diensten=breakeven))
     return uit
 
 
@@ -1803,7 +1860,8 @@ def los_op():
     res["toew"], res["pool_info"] = giano_alle(I, {d: res["D"][d]["lijnen"] for d in DEPTS})
     pi = res["pool_info"]
     print(f"E3 Giano + overplaatsing: floating pool {pi['pool']} van {pi['eigen_totaal']} verpl. "
-          f"({100 * pi['pct']:.1f}%, plafond {pi['plafond']})")
+          f"({100 * pi['pct']:.1f}%, plafond {pi['plafond']}), heroriënteringskost "
+          f"{pi['herorient_kost']:,.0f} EUR")
 
     for d in DEPTS:
         t = res["toew"][d]
@@ -1927,6 +1985,12 @@ def los_op():
             print(f"  {k} {m['waarde']}: geplaatst {m['geplaatst']} verhuisd {m['verhuisd']} pool {m['pool']} aanw "
                   f"{m['aanw_n']} ({m['aanw_fte']:.2f} FTE) gebroken dienst/dag {m['dienstwens_gebroken']}/{m['dagwens_gebroken']}")
     res["gevoelig_type1"] = gevoeligheid_type1(I, res, ilp_tijd, gap)
+    res["gevoelig_herorient"] = gevoeligheid_herorientatie(I, {d: res["D"][d]["lijnen"] for d in DEPTS})
+    for m in res["gevoelig_herorient"]:
+        print(f"  herorient e={m['productiviteit']:0.2f} diensten={m['diensten']}: "
+              f"kost {m['kost']:,.0f} EUR, goedkoper dan 1 maand pool-loon "
+              f"{'ja' if m['goedkoper_dan_pool'] else 'nee'}, "
+              f"break-even {m['breakeven_diensten']:.1f} diensten")
 
     # ---------------- E7: gewichtensweep -------------------------------------
     res["sweep"] = {}

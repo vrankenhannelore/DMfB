@@ -41,6 +41,14 @@ BLAUW_LICHT, BLAUW, ORANJE_HEX = "9DC8F7", "257DE0", "F47230"
 
 
 # ----------------------------------------------------------------------------
+def pool_kost(I, pool):
+    """Zelfde vierwekelijkse loonberekening als case_e.pool_kost."""
+    H = int(I["horizon_dagen"])
+    return float(sum(n["rate"] * I["uren_per_fte_week"] * H / 7
+                     * I["loon"][(n["type"], 0)][0] / I["betaalde_uren"][0]
+                     for n in pool))
+
+
 def tabel(ws, rij, kop, rijen, kolom=1, fmt=None):
     for j, k in enumerate(kop):
         c = ws.cell(rij, kolom + j, k)
@@ -331,22 +339,40 @@ def schrijf_excel(res, pad):
         eigen = [n for n in t["actief"] if not n["nieuw"] and n["herkomst"] == d]
         sam.append([d, "Giano + overplaatsing", len(eigen), sum(n["score"] for n in eigen),
                     sum(1 for n in eigen if n["stap"] == 2), len(t["in_"]), len(t["uit"]),
-                    sum(n["rate"] for n in t["actief"] if n["nieuw"]), t["overschot"], len(t["pool"])])
+                    sum(n["rate"] for n in t["actief"] if n["nieuw"]), t["overschot"], len(t["pool"]),
+                    t["herorient_kost"]])
         sam.append([d, "Exact ILP (eigen dept., benchmark)", il["n_toegewezen"], il["score"], il["subst"], None, None,
-                    il["aanwerving_fte"], il["overschot_fte"], il["pool"]])
+                    il["aanwerving_fte"], il["overschot_fte"], il["pool"], 0])
+    verhuisd = [n for d in DEPTS for n in res["toew"][d]["in_"]]
+    pool_loon_verhuisd_4w = pool_kost(I, verhuisd)
+    sam.append(["Totaal", "Giano + overplaatsing", None, None, None,
+                sum(len(res["toew"][d]["in_"]) for d in DEPTS),
+                sum(len(res["toew"][d]["uit"]) for d in DEPTS),
+                sum(sum(n["rate"] for n in res["toew"][d]["actief"] if n["nieuw"]) for d in DEPTS),
+                sum(res["toew"][d]["overschot"] for d in DEPTS),
+                len(pool), pi["herorient_kost"]])
     ws = wb.create_sheet("E3_Toewijzing")
     ws["A1"] = "E3  -  Verpleegkundigen toewijzen aan roosterlijnen (Giano stap 1-3 + stap 2b overplaatsing)"
     ws["A1"].font = TITEL
-    r = tekst(ws, 3, "Samenvatting", SUB, kolommen=10)
+    r = tekst(ws, 3, "Samenvatting", SUB, kolommen=11)
     r = tabel(ws, r, ["Dept", "Methode", "Eigen verpl. in eigen dept.", "Som voorkeurscores", "Type 1 op type-2-lijn",
-                      "Overgeplaatst IN", "Overgeplaatst UIT", "Aan te werven FTE", "Overschot FTE", "Floating pool"], sam,
-              fmt=[None, None, "0", "0", "0", "0", "0", "0.00", "0.00", "0"])
+                      "Overgeplaatst IN", "Overgeplaatst UIT", "Aan te werven FTE", "Overschot FTE", "Floating pool",
+                      "Heroriënteringskost (eenmalig, €)"], sam,
+              fmt=[None, None, "0", "0", "0", "0", "0", "0.00", "0.00", "0", "#,##0"])
     r = tekst(ws, r, f"Floating pool: {pi['pool']} van {pi['eigen_totaal']} verpleegkundigen ({100 * pi['pct']:.1f}%), plafond "
                      f"{pi['plafond']} (= {100 * I['max_floating']:.0f}%, feedback prof). Vroeger gingen 10 verpleegkundigen "
                      "van C en D naar de pool (7%). Nu worden ze in stap 2b eerst definitief overgeplaatst naar een open lijn "
                      "in een ander departement, vóór er extern aangeworven wordt: dat vermindert de aanwervingen en houdt "
                      "de flexibele pool binnen het plafond. Floating is een laatste redmiddel (vaardigheden, geen vaste "
                      "ploeg, gevolgen voor tevredenheid).", kolommen=10, hoogte=75)
+    r = tekst(ws, r,
+              f"Heroriënteringskost: totaal {pi['herorient_kost']:,.0f} EUR eenmalig "
+              f"({100 * I['herorient_productiviteit']:.0f}% productiviteit tijdens {int(I['herorient_diensten'])} inwerkdiensten van 8 uur, "
+              f"{100 * I['herorient_begeleiding']:.0f}% begeleiding door een vaste type-1-collega). "
+              f"Ter vergelijking: het loon van deze overgeplaatste verpleegkundigen als zij in de pool zouden blijven, "
+              f"is {pool_loon_verhuisd_4w:,.0f} EUR over 4 weken. "
+              "Het alternatief van meer extern aanwerven moet apart worden vergeleken met het resterende aanwervings- en opleidingsbudget.",
+              kolommen=10, hoogte=55)
     r = tekst(ws, r, "Lezing ILP-benchmark: Giano vult de componenten één voor één. Het ILP kijkt (per departement) naar alle "
                      "componenten tegelijk en heeft daardoor minder aanwervingen nodig; de aanwervingen voor het maandrooster "
                      "komen wel uit de procedure van de case. In de gewichtensweep (E7) beslist het model bovendien zelf "
@@ -367,7 +393,7 @@ def schrijf_excel(res, pad):
         prow = [[n["id"], n["type"], n["rate"], n["stip"], round(n["gem_aversie"], 2)] for n in t["pool"]]
         r = tabel(ws, r, ["ID", "Type", "Tewerkstelling", "Stipulatie / wens", "Gem. aversie"], prow or [["(geen)"]])
         r += 1
-    breedtes(ws, [12, 30, 13, 45, 12, 26, 12, 12, 26, 12])
+    breedtes(ws, [12, 30, 13, 45, 12, 26, 12, 12, 26, 12, 18])
 
     # ======================================================================
     # E4 roosters
@@ -893,8 +919,11 @@ def keuzes(res):
         ("Giano", "Stap 0-3 zoals in de case: budget per (type, startdag, dienst); score +10 / +5 / +1; niet toewijzen als score >= 10; volgorde type 1, Night, Early, Late; type 1 mag een type-2-lijn nemen.",
          "Letterlijk de procedure van sectie 6.4 (zie vorige versie voor de details per stap).", "De ILP-benchmark in E3 toont een volgorde-onafhankelijke toewijzing."),
         ("Giano stap 2b", "[feedback] Wie in zijn eigen departement geen lijn krijgt, wordt eerst definitief OVERGEPLAATST naar een open lijn in een ander departement (zelfde keuzeregels, score < 10), vóór er extern aangeworven wordt.",
-         f"Prof: floating nurses enkel minimaal, plafond ongeveer 2% (max_floating = {100 * I['max_floating']:.0f}%). Vroeger gingen 10 van de 137 verpleegkundigen (7%) naar de pool. Een overplaatsing is een vaste plaats (geen flexibiliteitskost, vaste ploeg) en bespaart een externe aanwerving.",
+         f"Prof: floating nurses enkel minimaal, plafond ongeveer 2% (max_floating = {100 * I['max_floating']:.0f}%). Vroeger gingen 10 van de 137 verpleegkundigen (7%) naar de pool. Een definitieve overplaatsing krijgt nu een eenmalige heroriënteringskost voor {int(I['herorient_diensten'])} inwerkdiensten van 8 uur; de inwerkproductiviteit is {100 * I['herorient_productiviteit']:.0f}% en {100 * I['herorient_begeleiding']:.0f}% van een dienst wordt begeleid door een vaste type-1-collega.",
          "Overgeplaatste verpleegkundigen houden hun eigen voorkeuren en verlof."),
+        ("Heroriënteringskost", f"Eenmalige kost per definitieve overplaatsing = {int(I['herorient_diensten'])} × 8 uur × [(1 − {I['herorient_productiviteit']:.2f}) × basisuurloon van het type + {I['herorient_begeleiding']:.2f} × basisuurloon type 1]. De controles geven type 2 = 300 EUR en type 1 = 360 EUR.",
+         "Gnanlet & Gilland (2014), European Journal of Operational Research 238(1), 254-269, DOI 10.1016/j.ejor.2014.03.033: lagere productiviteit bij uitwisselbaarheid tussen verpleegafdelingen.",
+         "Deze eenmalige kost telt apart in E3 en E9 en niet in het jaarlijkse personeelsbudget; een toekomstige dienst in de floating pool krijgt bij case F een aparte float_dienstkost."),
         ("Giano stap 3", "Aanwerving: tewerkstelling = resterend budget, afgerond op 0,25 (min. 0,5). Voorkeuren nieuwe verpleegkundigen = 5 overal.",
          "Realistische contracten; 'all equal and indifferent' (sectie 6.4).", "In E7 beslist het model zelf welke aanwervingen nodig zijn."),
         ("Maandrooster", "Horizon 28 dagen = 4 x het cyclische weekrooster. Harde regels: 1 dienst per dag, verlof, contractregels, max. 6 werkdagen per week én op rij, geen Early/Late na Night.",
@@ -1103,29 +1132,34 @@ def schrijf_buffer(wb, res):
     rij = bs["rijen"]
     budget = sum(I["budget"].get(d) or 0 for d in DEPTS)
     ws = wb.create_sheet("E9_Buffer_en_verlof")
-    breedtes(ws, [10, 22, 22, 9, 10, 10, 11, 8, 15, 11, 11, 9, 12, 15, 11, 11, 12, 16])
-    r = tekst(ws, 1, "E9  -  Is 25% buffer nodig? Buffersweep (0-25%) en verlof altijd toegekend of weigerbaar", TITEL, 18)
+    breedtes(ws, [10, 22, 22, 9, 10, 10, 11, 8, 15, 11, 11, 11, 11, 9, 12, 15, 11, 11, 12, 16])
+    r = tekst(ws, 1, "E9  -  Is 25% buffer nodig? Buffersweep (0-25%) en verlof altijd toegekend of weigerbaar", TITEL, 20)
     r = tekst(ws, r, "Per buffer: cyclische eis = " + ("ONAFGERONDE vraag van case C" if I.get("eenmaal_afronden") and I.get("vraag_c") else "minimum van case C") + " x (1 + buffer), naar boven afgerond, en type 1 = ceil(1 x "
                      "(1 + buffer)) -> nieuwe roosterlijnen (case D, beleid S1) -> Giano met overplaatsing -> exact ILP-"
                      "maandrooster (gewichten tabel 9.18, gap 1%). Het maandrooster dekt altijd enkel het minimum van case C. "
                      "'Verlof weigerbaar': een verlofdag mag toch ingepland worden tegen 100 strafpunten (tabel 9.18). "
                      "Kost = personeelskost van de vier departementen + het loon van wie in de floating pool zit (wie geen lijn "
-                     "krijgt, wordt niet ontslagen). Bij 25% (= case D) is het rooster met verlof toegekend exact dat van E4/E5.",
-              kolommen=18, hoogte=75)
+                     "krijgt, wordt niet ontslagen). De eenmalige heroriënteringskost wordt apart getoond en niet ×13 in de jaarlijkse kost. "
+                     "Gnanlet & Gilland (2014), DOI 10.1016/j.ejor.2014.03.033 onderbouwt de productiviteitslogica.",
+              kolommen=20, hoogte=85)
     r += 1
     r = tekst(ws, r, "Tabel 1. Ziekenhuis (vier departementen samen)", SUB, 18)
     rows = []
     for x in rij:
         rows.append([_buf_label(x["buffer"]), "altijd toegekend" if x["verlof_hard"] else "weigerbaar (straf 100)",
                      "  ".join(f"{d} {'/'.join(map(str, x['eis'][d]))}" for d in DEPTS), x["lijnen"], x["mensen"],
-                     x["aanw_n"], x["aanw_fte"], x["pool"], x["kost"] * 13, x["kost"] * 13 / budget if budget else None,
+                     x["aanw_n"], x["aanw_fte"], x["pool"], x["herorient_kost"],
+                     x["kost"] * 13, x["kost"] * 13 + x["herorient_kost"],
+                     x["kost"] * 13 / budget if budget else None,
                      x["pct_gedekt"], x["tekort"], x["uren_onbenut"], x["kost_onbenut"] * 13, x["sterke_aversie"],
                      x["verlof_toegekend"], x["verlof_geweigerd"]])
     r = tabel(ws, r, ["Buffer", "Verlof", "Cyclische eis E/L/N", "Lijnen", "Verpl. (incl. pool)", "Aanwer-vingen (#)",
-                      "Aanwer-vingen (FTE)", "Pool", "Personeelskost per jaar", "% budget B", "Diensten volledig gedekt",
-                      "Tekort (4 w)", "Onbenutte uren (4 w)", "Onbenut + pool (EUR/jaar)", "Diensten sterke aversie (7-9)",
+                      "Aanwer-vingen (FTE)", "Pool", "Heroriënteringskost (eenmalig)",
+                      "Personeelskost per jaar", "Kost jaar 1 incl. heroriëntering", "% budget B",
+                      "Diensten volledig gedekt", "Tekort (4 w)", "Onbenutte uren (4 w)",
+                      "Onbenut + pool (EUR/jaar)", "Diensten sterke aversie (7-9)",
                       "Verlof toegekend", "Verlofdagen geweigerd"], rows,
-              fmt=[None, None, None, "0", "0", "0", "0.00", "0", "#,##0", "0.0%", "0.0%", "0", "#,##0", "#,##0", "0",
+              fmt=[None, None, None, "0", "0", "0", "0.00", "0", "#,##0", "#,##0", "#,##0", "0.0%", "0.0%", "0", "#,##0", "#,##0", "0",
                    "0.0%", "0"])
     ws.row_dimensions[r - len(rows) - 2].height = 45
     for rr in range(r - len(rows) - 1, r - 1):
@@ -1232,6 +1266,14 @@ def schrijf_gevoelig(wb, res):
                       "Boven minimum", "Diensten sterke aversie (7-9)", "Som aversie", "Personeelskost per jaar", "Status solver"],
               rows, fmt=[None, None, "0", "0", "0.0%", "0", "0", "#,##0", "#,##0", None])
     ws.row_dimensions[r - len(rows) - 2].height = 45
+    r = tekst(ws, r, "Tabel 4. Gevoeligheid heroriënteringskost", SUB, 11)
+    hrows = [[x["productiviteit"], x["diensten"], x["verhuisd"], x["kost"],
+              "ja" if x["goedkoper_dan_pool"] else "nee",
+              x["pool_maand_kost"], x["breakeven_diensten"]] for x in res["gevoelig_herorient"]]
+    r = tabel(ws, r, ["Productiviteit e", "Inwerkdiensten", "Overgeplaatst", "Totale eenmalige kost",
+                      "Goedkoper dan pool-loon?", "1 maand pool-loon van de overgeplaatsten", "Break-even inwerkdiensten"],
+              hrows, fmt=["0%", "0", "0", "#,##0", None, "#,##0", "0.0"])
+    ws.row_dimensions[r - len(hrows) - 2].height = 45
     r = tekst(ws, r, "Wat leren we uit E10?", SUB, 11)
     for c in gevoelig_kern(res):
         r = tekst(ws, r, "• " + c, kolommen=11, hoogte=max(30, 15 * (len(c) // 120 + 1)))
