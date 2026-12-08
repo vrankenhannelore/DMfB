@@ -711,7 +711,7 @@ def keuzes(res):
          "Group decision; working fewer hours is allowed (unused hours) and costs fairness points."),
         ("Cost", "Personnel cost = contract wage of everyone on the payroll (also during leave) + allowances for nights, Late and weekends (table 9.16).",
          "Feedback: people on leave also cost money. Year = 13 x 4 weeks."),
-        ("Cost", "Budget check against the budget of case B (service level 60%).", "Links to the budget question of cases B and D."),
+        ("Cost", "Budget check against the budget of case B (60% with 90% certainty, i.e. 66% need per department).", "Links to the budget question of cases B and D."),
         ("Roster lines", "Policy S1 of case D: 5 days on, 2 days off, no identical weekend; lines recalculated with Pedro's two-step method.",
          "Preference of Annabelle and recommendation of memo 2."),
         ("Roster lines", "Part-timers get a full 5-day line; their extra days off are planned in the monthly roster.", "Section 6.4."),

@@ -62,8 +62,8 @@ def vertaal_stipulatie(tekst):
 
 def main():
     ex = openpyxl.load_workbook(os.path.join(BRON, "Tables_exhibits.xlsx"), data_only=True)
-    abc = openpyxl.load_workbook(os.path.join(BRON, "Case_ABC_met_Scenario6_EWMA.xlsx"), data_only=True)
-    cd = openpyxl.load_workbook(os.path.join(BRON, "case_D.xlsx"), data_only=True)
+    abc = openpyxl.load_workbook(os.path.join(BRON, "Case_ABCD_v2_fixesC.xlsx"), data_only=True)
+    cd = abc
 
     if os.path.exists(DOEL):
         wb = openpyxl.load_workbook(DOEL)
@@ -78,17 +78,17 @@ def main():
     breedtes(ws, [14, 12, 12, 12, 12, 12, 12, 12, 12, 14])
     r = blad_kop(ws, "Inputs from cases A-D", "Results of our earlier cases that case E builds on.")
 
-    c_ov = abc["C_Overzicht"]
+    c_ov = abc["C_Overview"]
     r0 = zoek_rij(c_ov, "Staffing requirement (nurses per 3-hour block")
     blokken = [c_ov.cell(r0 + 1, k).value for k in range(2, 10)]
     vraag = [[c_ov.cell(r0 + 2 + i, 1).value] + [c_ov.cell(r0 + 2 + i, k).value for k in range(2, 11)] for i in range(4)]
     r = kopje(ws, r, "Case A: nurses needed per 3-hour block (peak day, service level 66%)")
     r = tabel(ws, r, ["Department"] + blokken + ["Nurse hours per day"], vraag, fmt=[None] + [DEC2] * 8 + ["#,##0"])
 
-    b_ov = abc["B_Overzicht"]
-    rb = zoek_rij(b_ov, "Voorgesteld budget 2026")
+    b_ov = abc["B_Overview"]
+    rb = zoek_rij(b_ov, "Proposed budget 2026")
     budget = {d: round(b_ov.cell(rb, 2 + i).value, 2) for i, d in enumerate(DEPTS)}
-    r = kopje(ws, r, "Case B: budget 2026 (service level 60%)")
+    r = kopje(ws, r, "Case B: budget 2026 (60% with 90% certainty = 66% need)")
     r = tabel(ws, r, ["Department", "Budget 2026"], [[d, budget[d]] for d in DEPTS], fmt=[None, EUR])
 
     rc = zoek_rij(c_ov, "Recommended: mix")
