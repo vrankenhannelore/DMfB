@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Literature-based buffers in nurse staffing</title>
+<meta name="claude:search" content="Interactive calculator and explainer of the literature-based staffing buffers for four hospital wards (geriatrics, rheumatology, intensive care, oncology): live waterfall from raw care demand to planned nurse-hours, a switch and slider per buffer with the literature range, for each buffer what it does, why it is used, its source and why that source is relevant, the effect per weekday, the wage cost per buffer and a budget check against Case B. Kind: calculator, explainer, workforce planning.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an explainer for teammates and the Case E team; calm, exact, every number with its source
+   IDEA the ward planning board again, but every buffer now carries its own reference card
+   COLOUR light, ink #14263a, sky blue #2b7cc9 (demand), case buffers amber/slate/orange, literature buffers violet #7a6bb0, absence red
+   TYPE Figtree 800 + Figtree */
+:root{color-scheme:light;--bg:#ffffff;--ink:#14263a;--mut:#5a6b7d;--line:#dbe5ef;--pan:#f1f6fb;--care:#2b7cc9;--care2:#a5cdf0;--hid:#ef8a3c;--exp:#d0432b;--str:#8494a6;--key:#d9a826;--top:#3189d8;--lit:#7a6bb0;--lit2:#a99bd6;--ok:#2e8b57}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;letter-spacing:-.02em;line-height:1.08;margin:0}
+h2{font-size:clamp(24px,3vw,32px);text-wrap:balance}
+.band{padding:clamp(24px,3.5vw,52px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.mut{color:var(--mut)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+a{color:var(--care)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.top{background:var(--top);color:#fff;padding-bottom:28px}
+.top h1{font-size:clamp(32px,4.4vw,50px);max-width:22ch;text-wrap:balance}
+.top p{max-width:72ch;margin:12px 0 0;color:#eef6fd}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:12px;margin-top:22px}
+.kpi{background:rgba(255,255,255,.16);border-radius:10px;padding:12px 14px}
+.kpi b{display:block;font-size:clamp(24px,2.8vw,34px);font-weight:800;line-height:1.1}
+.kpi span{font-size:14px;color:#e8f2fc}
+.big{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:center}
+@media(max-width:800px){.big{grid-template-columns:minmax(0,1fr)}}
+.big .n{font-size:clamp(56px,9vw,104px);font-weight:800;line-height:1;letter-spacing:-.03em;color:var(--lit)}
+.big .n small{display:block;font-size:.3em;color:var(--ink);letter-spacing:0;margin-top:6px}
+.big p{font-size:18px;max-width:42ch;margin:12px 0}
+.eur{font-size:clamp(40px,6vw,68px);font-weight:800;line-height:1;letter-spacing:-.03em;color:var(--exp)}
+.grid100{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:4px}
+@media(max-width:600px){.grid100{grid-template-columns:repeat(10,minmax(0,1fr))}}
+.grid100 i{aspect-ratio:1;border-radius:3px;transition:background .3s}
+.reset{font:600 15px Figtree,sans-serif;min-height:44px;padding:8px 16px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);cursor:pointer}
+.reset:focus-visible{outline:3px solid var(--key);outline-offset:2px}
+.main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:start}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}.wfp{order:-1}}
+.wfp{position:sticky;top:12px}
+@media(max-width:900px){.wfp{position:static}}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.presets button,.seg button{font:600 15px Figtree,sans-serif;min-height:44px;padding:8px 14px;border-radius:22px;border:1.5px solid var(--care);background:var(--bg);color:var(--ink);cursor:pointer}
+.presets button.on,.seg button.on{background:var(--care);color:#fff}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:36px;padding:4px 12px;font-size:13px;border-color:var(--lit)}
+.seg button.on{background:var(--lit)}
+button:focus-visible,.sw input:focus-visible+i,input[type=range]:focus-visible{outline:3px solid var(--key);outline-offset:2px}
+.tg{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px 10px;align-items:center;padding:11px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:var(--pan)}
+.tg.off{opacity:.62}
+.tg h3{font-size:16px;font-weight:600;letter-spacing:0}
+.tg small{display:block;color:var(--mut);font-size:13px;line-height:1.35}
+.tg .val{grid-column:2/4;display:flex;gap:10px;align-items:center;font-size:14px;flex-wrap:wrap}
+.tg .val input[type=range]{flex:1;min-width:8em}
+.tg .rng{grid-column:2/4;font-size:13px;color:var(--mut);line-height:1.35}
+.tg .rng a{font-weight:600}
+.ic{width:26px;height:26px}
+.sw{position:relative;display:inline-block;width:52px;height:30px}
+.sw input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:1}
+.sw i{position:absolute;inset:0;border-radius:15px;background:var(--line);transition:background .2s}
+.sw i::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .2s}
+.sw input:checked+i{background:var(--care)}
+.sw input:checked+i::after{transform:translateX(22px)}
+input[type=range]{accent-color:var(--care);height:30px}
+.wf{border-top:1px solid var(--line)}
+.wr{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) 5.2em;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+.wr .tr{position:relative;height:26px}
+.wr .bar{position:absolute;top:0;bottom:0;border-radius:3px;transition:left .35s,width .35s}
+.wr .v{text-align:right;font-weight:600}
+.wr.tot{font-weight:800;font-size:15px}
+.wr.zero{color:var(--mut)}
+.wr small{display:block;color:var(--mut);font-size:12px;font-weight:400}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;margin-top:10px;color:var(--mut)}
+.leg i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+@media(max-width:600px){.wr{grid-template-columns:minmax(0,1fr) 4.6em}.wr .tr{grid-column:1/3;grid-row:2}}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.chips button{font:600 15px Figtree,sans-serif;min-height:44px;min-width:52px;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--pan);color:var(--ink);cursor:pointer}
+.chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.week{background:var(--pan);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.wk{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:900px){.wk{grid-template-columns:minmax(0,1fr)}}
+.fig{position:relative;min-height:380px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Figtree,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mut)}
+.scroll{overflow-x:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(20em,1fr));gap:16px;margin-top:16px}
+.card{border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.card header{display:flex;gap:10px;align-items:center}
+.card h3{font-size:19px}
+.card dl{margin:4px 0 0;font-size:14px;display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:7px 12px}
+.card dt{color:var(--mut);font-weight:600}
+.card dd{margin:0}
+.card code{font-size:13px;background:var(--pan);padding:1px 4px;border-radius:4px;overflow-wrap:anywhere}
+.card .cost{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px;font-weight:800;font-size:18px}
+.card.off{opacity:.7}
+.tag{font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px;color:#fff;white-space:nowrap;align-self:flex-start}
+.ond{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
+@media(max-width:860px){.ond{grid-template-columns:minmax(0,1fr)}}
+.ctl{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 5.5em;gap:10px;align-items:center;font-size:14px;margin:6px 0}
+.ctl b{text-align:right}
+.ab{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:14px;padding:5px 0;border-bottom:1px solid var(--line)}
+.ab .tr{height:18px;position:relative;background:var(--pan);border-radius:3px;margin-right:6.5em}
+.ab .bar{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--exp)}
+.ab b{text-align:right}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;min-height:36px}
+.chk input{width:20px;height:20px;accent-color:var(--care)}
+.note{font-size:13px;color:var(--mut);margin:6px 0 0}
+.src{font-size:14px;padding-left:22px}
+.src li{margin:6px 0}
+.cost2{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:start}
+@media(max-width:800px){.cost2{grid-template-columns:minmax(0,1fr)}}
+.cr{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) 7em;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.cr .tr{height:20px;position:relative}
+.cr .bar{position:absolute;left:0;top:0;bottom:0;border-radius:3px;transition:width .35s}
+.cr small{display:block;color:var(--mut);font-size:13px}
+.cr b{text-align:right}
+@media(max-width:600px){.cr{grid-template-columns:minmax(0,1fr) 6.5em}.cr .tr{grid-column:1/3;grid-row:2}}
+.bud{display:grid;grid-template-columns:2.2em minmax(0,1fr) 9em;gap:10px;align-items:center;font-size:14px;margin:8px 0}
+.bud .tr{position:relative;height:26px;background:var(--pan);border-radius:4px}
+.bud .bar{position:absolute;left:0;top:0;bottom:0;border-radius:4px;transition:width .35s}
+.bud .lim{position:absolute;top:-4px;bottom:-4px;border-left:2px solid var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+.flow{display:grid;gap:10px;margin:12px 0 0;padding:0;list-style:none}
+.flow li{border-left:3px solid var(--care);padding:2px 0 2px 12px}
+.flow.x li{border-left-color:var(--exp)}
+</style>
+</head>
+<body>
+
+<header class="band top"><div class="wrap">
+  <h1>Literature-based buffers: why each one is there, and what it costs</h1>
+  <p>From Case E onwards the group replaces the flat 25% of Case D with buffers that each rest on a source. Everything is in nurse-hours per week. One nurse handles 100 workload units (WU) per 3-hour block. Switch a buffer on or off, move it within its literature range, and see the effect on hours, nurses and wage cost.</p>
+  <div class="kpis">
+    <div class="kpi"><b class="num" id="kRaw">–</b><span>raw care demand (h/week)</span></div>
+    <div class="kpi"><b class="num" id="kPlan">–</b><span>planned with these buffers</span></div>
+    <div class="kpi"><b class="num" id="kLines">–</b><span id="kLinesL">nurses on 5-day lines</span></div>
+    <div class="kpi"><b class="num" id="kCost">–</b><span>wage cost per year</span></div>
+    <div class="kpi"><b class="num" id="kBud">–</b><span>of the Case B budget (EWMA 66%)</span></div>
+  </div>
+</div></header>
+
+<section class="band" style="border-bottom:1px solid var(--line)"><div class="wrap big">
+  <div>
+    <h2 id="bigT">Buffer on top of the raw demand</h2>
+    <div class="n num" id="bigN">–</div>
+    <p id="bigP"></p>
+    <div class="eur num" id="cBig" style="margin-top:4px">–</div>
+    <p id="cTxt" style="max-width:42ch"></p>
+    <button class="reset" id="reset1" type="button">Back to the literature proposal</button>
+  </div>
+  <div>
+    <div class="grid100" id="g100" role="img" aria-label="100 planned hours split into care demand and buffers"></div>
+    <div class="leg" id="g100L"></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap main">
+  <div>
+    <h2>The buffers</h2>
+    <p class="mut" style="margin:6px 0 12px">Pick a scenario, or set each buffer yourself. The grey line under each buffer gives the range found in the literature and the value we use.</p>
+    <div class="presets" id="pre">
+      <button data-p="lit">Literature proposal</button>
+      <button data-p="hi">Upper bound</button>
+      <button data-p="lo">Lower bound</button>
+      <button data-p="case">Case buffers only</button>
+      <button data-p="raw">Raw demand</button>
+    </div>
+    <div id="tgs"></div>
+    <button class="reset" id="reset2" type="button" style="margin-top:6px">Reset to the literature proposal</button>
+  </div>
+  <div class="wfp">
+    <h2>From care demand to planned hours</h2>
+    <p class="mut" style="margin:6px 0 10px" id="wfS"></p>
+    <div class="chips" id="dep1"></div>
+    <div class="wf" id="wf"></div>
+    <div class="leg"><span><i style="background:var(--care)"></i>demand, OR patients</span><span><i style="background:var(--care2)"></i>demand, other patients</span><span><i style="background:var(--key)"></i>case: service level</span><span><i style="background:var(--str)"></i>case: fixed shifts</span><span><i style="background:var(--hid)"></i>case: busiest day, whole people</span><span><i style="background:var(--lit)"></i>literature: fatigue, handover</span><span><i style="background:var(--exp)"></i>literature: absence</span></div>
+  </div>
+</div></section>
+
+<section class="band week"><div class="wrap">
+  <h2 id="wkT">Per day: what patients need and what is planned</h2>
+  <p class="mut" style="margin:6px 0 14px;max-width:78ch">Each column is one day. At the bottom the care demand of OR patients and other patients, above it every buffer that is on. The dashed grey mark is the Case D plan (25% and double rounding), for comparison. Case C requires the same staffing on every day (section 4.2), so all columns end at the same height as long as the busiest-day buffer is on.</p>
+  <div class="chips" id="dep2"></div>
+  <div class="wk">
+    <div class="fig"><svg id="svgW" role="img" aria-label="Stacked columns per weekday"></svg></div>
+    <div class="scroll"><table id="tbW"></table></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Every buffer: what it does, why we use it, and where the number comes from</h2>
+  <p class="mut" style="margin:6px 0 0;max-width:80ch">One card per buffer. <b>What it does</b> is the mechanism; <b>why we use it</b> is the reason it belongs in the plan; <b>value</b> is the number we use and the range in the literature; <b>source</b> and <b>why this source</b> say where the number comes from and why it fits this hospital. The effect at the bottom follows your settings above.</p>
+  <div class="cards" id="cards"></div>
+</div></section>
+
+<section class="band week" id="detail"><div class="wrap">
+  <h2>The details behind absence and fatigue</h2>
+  <p class="mut" style="margin:6px 0 18px;max-width:78ch">These sliders feed the same buffers as above. Values that are fixed by law (leave, public holidays, the training minimum) are fixed numbers; values measured in studies get the measured range.</p>
+  <div class="ond">
+    <div>
+      <h3 style="font-size:20px">Absence: <span id="abTot" class="num"></span> of contract time</h3>
+      <p class="note" id="abFac"></p>
+      <div id="abBars" style="margin-top:10px"></div>
+      <div style="margin-top:14px">
+        <div class="ctl"><label for="r_sick">Sickness &lt; 1 year (%)</label><input type="range" id="r_sick" min="3.8" max="7.2" step="0.1"><b class="num" id="v_sick"></b></div>
+        <p class="note" style="margin-top:0">Range 3.8% (absences under 30 days only) to 7.2% (all absences under 1 year), Belgian hospitals, first half of 2023 [S2].</p>
+        <label class="chk"><input type="checkbox" id="c_sickL"> Also count long-term sickness (&gt; 1 year, 4.1%)</label>
+        <p class="note" style="margin-top:0">Not in the proposal (group decision): after 30 days the health insurance fund pays, not the hospital [S3]. On in the upper bound, because the ward still has to replace that person.</p>
+        <div class="ctl"><label for="r_eolP">End-of-career: share taking days off</label><input type="range" id="r_eolP" min="0" max="100" step="5"><b class="num" id="v_eolP"></b></div>
+        <p class="note" style="margin-top:0">Nurses aged 45+ choose between extra days off and a premium [S6]. The group assumes everyone takes the days (nurse satisfaction); 0% means everyone takes the premium.</p>
+      </div>
+      <p class="note">Fixed numbers: 20 days statutory leave and 10 public holidays per year [S4], 15 hours of training per year (60 h per 4 years) [S5], end-of-career 12 / 24 / 36 extra days from age 45 / 50 / 55, weighted with the age profile of Belgian nurses (13.2% aged 45–49, 15.0% 50–54, 18.3% 55+) [S7]: <span id="eolD"></span> days per nurse. Days are divided by 260 working days; hours by 1,976 contract hours.</p>
+    </div>
+    <div>
+      <h3 style="font-size:20px">Fatigue: capacity factor by shift length and time of day</h3>
+      <div class="fig" style="min-height:300px;margin-top:10px"><svg id="svgF" role="img" aria-label="Fatigue factor by shift length for morning, afternoon/evening and night shifts"></svg></div>
+      <div class="ctl" style="margin-top:12px"><label for="r_tau">Share of risk counted as lost capacity</label><input type="range" id="r_tau" min="50" max="100" step="5"><b class="num" id="v_tau"></b></div>
+      <p class="note">Extra nurses per shift: <span id="faEx"></span>. The studies measure accidents and errors, not productivity. Counting 100% of the extra risk as lost capacity is a simplification the report states; 50% is the lower bound. The curves follow the sliders and the switches for shift length and time of day.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="border-top:1px solid var(--line)"><div class="wrap cost2">
+  <div>
+    <h2>What do the buffers cost?</h2>
+    <p class="mut" style="margin:6px 0 14px;max-width:55ch">The wage cost behind the big number at the top, and how it compares with the Case D plan and the Case B budget.</p>
+    <div class="tg" style="background:var(--bg)"><span></span><div><h3>Share of type-1 nurses</h3><small>Case D: 25%. A type-1 nurse costs a third more than a type-2 nurse.</small></div><span></span><div class="val"><span>type 1</span><input type="range" id="r_p" min="0" max="100" step="1" aria-label="Share of type-1 nurses"><b class="num" id="v_p"></b></div></div>
+    <table id="cTab" style="margin-top:8px"></table>
+    <p class="mut" style="font-size:13px;max-width:60ch">Wage cost = wage per shift from table 9.16 (D_Inputs B22:E24), with the weekend premium, × 52 weeks: every nurse on a line is paid all year, including leave. Same basis as Case D (within 0.2%). Allowances and hiring costs of Case E come on top.</p>
+  </div>
+  <div>
+    <h3 style="font-size:18px">Cost per buffer (€ per year)</h3>
+    <p class="mut" style="margin:4px 0 8px;font-size:14px">Imposed by the case = in the case text. Literature = our own analysis, with a source.</p>
+    <div id="cBars"></div>
+    <h3 style="font-size:18px;margin-top:26px">Budget check per ward</h3>
+    <p class="mut" style="margin:4px 0 8px;font-size:14px">Wage cost of this plan against the Case B budget, EWMA at 66% service level (black line = 100%).</p>
+    <div id="budBars"></div>
+  </div>
+</div></section>
+
+<section class="band week"><div class="wrap two">
+  <div>
+    <h2>Compared with the Case D plan</h2>
+    <p style="max-width:62ch">Both plans round three times, because each step needs whole people: nurses present on a shift, nurses scheduled per day, and nurses on 5-day lines. The difference is what sits in between. Case D adds a flat 25%; this plan adds fatigue and handover before the first rounding and a sourced absence buffer of 31.6% before the second. Every shift passes the check: average present ≥ required on duty.</p>
+    <div class="scroll"><table id="cmp"></table></div>
+  </div>
+  <div>
+    <h2>What we left out, and why</h2>
+    <ul class="flow x">
+      <li><b>The flat 25% of Case D.</b> It has no source, is the same for every ward and is applied to nurses on duty rather than to contract time. The absence buffer replaces it.</li>
+      <li><b>Separate administration time.</b> The workload units already include administrative tasks (case p. 13).</li>
+      <li><b>Handover at 5.4 minutes per patient</b> [S11]. With 14–23 patients per nurse on these wards it gives 80–120 minutes per shift change, which is not realistic. We use the time per nurse instead.</li>
+    </ul>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Sources</h2>
+  <p class="mut" style="margin:6px 0 10px">The codes are the same as in the report, the sources document and the Case E input file.</p>
+  <ol class="src" id="srcList"></ol>
+</div></section>
+
+<script>
+{
+const DATA={"A":{"ok":[294.5,300.354,417.054,452.197,395.445,465.316,393.409,354.826,338.537,343.231,473.322,519.175,453.731,534.866,454.649,409.067,339.767,345.523,474.071,518.465,454.686,533.156,453.802,409.687,324.75,331.254,459.253,501.893,437.871,515.512,436.091,390.885,396.585,400.89,555.329,615.516,534.603,634.221,538.441,479.808,344.871,348.606,487.319,537.593,465.23,554.727,468.919,417.593,314.648,318.474,432.674,479.424,420.145,492.876,422.094,380.068],"ov":[112.936,109.728,143.464,171.328,148.32,177.84,156.848,139.248,116.385,113.073,147.873,176.577,152.85,183.3,161.649,143.508,120.356,117,152.576,182.366,158.04,189.18,167.014,148.32,121.507,118.062,154.729,185.005,159.9,192,169.139,149.802,123.468,119.919,157.782,188.694,162.75,195.9,172.284,152.274,116.606,113.25,148.826,177.866,153.54,184.68,162.514,143.82,110.314,107.196,140.171,167.488,144.96,173.82,153.284,135.996],"a":[59.945,60.734,83.499,91.568,80.113,94.356,80.337,72.464,73.65,74.017,100.946,112.647,98.266,116.228,99.596,89.374,72.008,72.594,98.732,109.583,95.932,112.933,96.803,87.221,68.109,68.977,94.298,104.399,91.289,107.362,91.658,82.26,82.637,83.017,114.019,127.691,110.931,131.761,112.547,100.294,71.792,72.08,100.031,111.56,96.483,115.316,98.038,87.238,66.252,66.634,89.467,100.282,88.018,103.217,89.073,80.271],"b":[33.673,32.717,42.789,51.106,44.234,53.048,46.779,41.518,34.515,33.533,43.865,52.386,45.339,54.38,47.951,42.558,35.484,34.491,45.012,53.799,46.606,55.815,49.26,43.732,35.765,34.75,45.538,54.443,47.059,56.503,49.778,44.094,36.243,35.204,46.283,55.343,47.755,57.454,50.546,44.697,34.569,33.576,44.097,52.701,45.508,54.717,48.162,42.634,33.034,32.099,41.985,50.169,43.414,52.067,45.909,40.725],"cap":[400,400,500,500,500,500,400,400,400,400,500,500,500,500,400,400,400,400,500,500,500,500,400,400,400,400,500,500,500,500,400,400,400,400,500,500,500,500,400,400,400,400,500,500,500,500,400,400,400,400,500,500,500,500,400,400]},"B":{"ok":[185.348,199.408,296.282,296.015,258.295,300.744,240.661,216.957,206.664,223.218,332.862,330.243,288.557,335.276,267.323,241.391,204.536,218.94,326.658,331.072,286.678,336.681,269.556,240.042,238.112,255.504,390.531,397.462,339.089,404.196,319.528,279.135,206.931,221.982,343.302,348.251,295.629,354.856,278.94,242.883,187.28,201.697,306.582,310.1,265.55,314.75,248.99,219.003,156.11,168.586,255.075,254.073,219.098,258.019,204.177,182.433],"ov":[67.137,72.415,108.784,109.104,94.15,110.642,87.926,78.44,68.066,73.415,110.293,110.613,95.45,112.175,89.142,79.528,68.908,74.295,111.536,112.021,96.65,113.592,90.319,80.52,69.15,74.513,112.121,112.771,97.125,114.392,90.879,80.838,69.759,75.168,113.297,113.987,98.075,115.642,91.798,81.555,68.058,73.37,110.486,110.996,95.6,112.592,89.394,79.545,66.357,71.56,107.532,107.938,93.1,109.46,86.983,77.535],"a":[36.619,39.816,59.98,58.959,51.405,59.771,47.261,42.616,44.159,48.372,73.895,72.184,62.588,73.031,57.137,51.163,41.824,45.375,69.477,69.205,59.466,70.198,55.137,48.73,49.438,53.729,83.707,83.929,71.329,85.105,66.263,57.535,42.619,46.276,73.007,72.86,61.626,74.089,57.348,49.699,38.83,42.342,65.654,65.324,55.748,66.151,51.519,45.096,32.716,35.842,55.021,53.613,46.304,54.273,42.337,37.922],"b":[36.336,39.151,58.955,59.324,51.065,60.179,47.794,42.479,35.669,38.433,57.873,58.241,50.132,59.079,46.921,41.699,35.065,37.802,56.981,57.231,49.271,58.063,46.077,40.987,34.891,37.646,56.561,56.693,48.93,57.489,45.675,40.759,34.454,37.176,55.717,55.82,48.249,56.592,45.016,40.244,35.675,38.466,57.734,57.967,50.024,58.78,46.74,41.686,36.895,39.764,59.853,60.161,51.818,61.027,48.471,43.128],"cap":[500,500,600,600,600,600,500,500,500,500,600,600,600,600,500,500,500,500,600,600,600,600,500,500,500,500,600,600,600,600,500,500,500,500,600,600,600,600,500,500,500,500,600,600,600,600,500,500,500,500,600,600,600,600,500,500]},"C":{"ok":[132.245,143.715,216.651,212.626,185.53,215.733,170.56,153.999,145.174,158.859,240.56,233.935,204.302,236.822,186.165,168.34,142.764,154.705,232.961,231.006,200.714,234.284,185.611,166.422,170.74,185.39,286.87,286.783,244.855,290.907,227.299,198.838,159.866,173.135,268.843,267.995,228.991,272.609,212.895,186.658,143.482,155.871,239.575,238.565,204.803,241.942,189.595,167.04,121.048,131.833,201.077,197.296,170.874,200.133,157.126,140.816],"ov":[46.516,57.49,108.312,95.752,77.06,94.904,62.548,49.98,48.295,59.68,112.453,99.413,80,98.543,64.947,51.9,49.219,60.814,115.121,102.273,81.98,101.382,66.755,52.884,49.542,61.078,116.728,104.552,83.18,103.782,68.243,53.328,50.986,62.812,120.477,108.253,85.88,107.501,70.651,54.912,48.139,59.374,113.08,100.952,80.54,100.183,65.916,51.804,44.813,55.366,104.703,92.911,74.54,92.106,60.661,48.156],"a":[29.096,31.938,48.746,47.134,41.087,47.718,37.301,33.691,35.501,39.329,60.861,58.518,50.68,59.047,45.627,40.864,33.365,36.606,56.613,55.326,47.628,55.992,43.507,38.634,40.772,44.73,70.322,69.554,59.163,70.383,54.301,47.194,37.081,40.548,64.136,63.186,53.718,64.172,49.431,43.07,33.548,36.815,57.593,56.674,48.438,57.364,44.346,38.835,28.601,31.534,48.699,46.916,40.66,47.457,36.794,33.038],"b":[16.459,20.317,38.568,34.336,27.464,34.058,22.419,17.7,16.459,20.317,38.568,34.336,27.464,34.058,22.419,17.7,16.459,20.317,38.568,34.336,27.464,34.058,22.419,17.7,16.459,20.317,38.568,34.336,27.464,34.058,22.419,17.7,16.459,20.317,38.568,34.336,27.464,34.058,22.419,17.7,16.459,20.317,38.568,34.336,27.464,34.058,22.419,17.7,16.459,20.317,38.568,34.336,27.464,34.058,22.419,17.7],"cap":[200,200,400,400,400,400,200,200,200,200,400,400,400,400,200,200,200,200,400,400,400,400,200,200,200,200,400,400,400,400,200,200,200,200,400,400,400,400,200,200,200,200,400,400,400,400,200,200,200,200,400,400,400,400,200,200]},"D":{"ok":[221.371,235.822,336.46,332.912,299.357,339.901,278.921,260.847,217.908,232.013,333.366,330.125,295.868,337.421,275.979,256.943,233.347,248.602,349.652,347.126,313.94,353.572,292.264,274.64,207.072,220.19,314.969,313.283,280.746,320.02,262.474,244.24,260.478,276.969,394.016,390.882,353.656,399.66,328.96,307.238,227.877,242.663,346.807,341.263,308.602,349.222,286.516,268.767,200.929,213.872,299.639,296.169,269.912,302.191,250.513,236.711],"ov":[180.596,194.985,268.042,249.432,237.33,254.644,212.178,211.44,182.795,197.355,271.369,252.552,240.35,257.856,214.838,214.02,184.775,199.425,273.889,255.152,242.93,260.495,217.218,216.36,185.314,199.905,274.856,256.211,243.85,261.709,218.159,217.08,186.733,201.435,277.242,258.391,245.91,264.001,219.959,218.76,182.735,197.205,271.369,252.691,240.41,258.096,214.999,214.02,178.736,192.945,265.155,246.831,234.85,251.992,210.019,209.28],"a":[43.73,46.69,66.878,65.939,59.234,67.291,55.05,51.468,41.825,44.68,64.048,63.018,56.633,64.318,52.584,49.218,45.734,48.802,68.54,67.766,61.449,68.994,57.035,53.778,44.677,47.638,68.477,67.864,60.802,69.29,56.628,52.618,53.274,56.733,81.139,80.39,72.563,82.176,67.411,62.79,46.535,49.607,71.183,70.172,63.265,71.761,58.728,54.843,40.554,43.224,61.193,60.408,54.768,61.663,50.813,47.759],"b":[59.473,64.216,88.273,82.134,78.147,83.847,69.862,69.628,60.313,65.121,89.544,83.326,79.301,85.074,70.878,70.613,61.069,65.912,90.507,84.319,80.286,86.082,71.787,71.507,61.275,66.095,90.876,84.724,80.637,86.545,72.147,71.782,61.818,66.68,91.788,85.556,81.424,87.421,72.834,72.424,60.29,65.064,89.544,83.379,79.324,85.165,70.94,70.613,58.763,63.437,87.171,81.141,77.2,82.834,69.037,68.803],"cap":[700,700,800,800,800,800,700,700,700,700,800,800,800,800,700,700,700,700,800,800,800,800,700,700,700,700,800,800,800,800,700,700,700,700,800,800,800,800,700,700,700,700,800,800,800,800,700,700,700,700,800,800,800,800,700,700]}};
+const DEP=['A','B','C','D'],WARD={A:'Geriatrics',B:'Rheumatology',C:'Intensive care',D:'Oncology'},DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const BL=['00','03','06','09','12','15','18','21'];
+const SH=[{n:'Early',h:9,s:0,p:[[0,2],[0,3],[0,4]]},{n:'Late',h:6,s:1,p:[[0,5],[0,6]]},{n:'Night',h:9,s:2,p:[[0,7],[1,0],[1,1]]}];
+const BSH=[2,2,0,0,0,1,1,2];
+const UNIT_BL=BL.map((b,i)=>({n:b+'h',h:3,s:BSH[i],prev:i<2,p:[[0,i]]}));
+const WAGE=[{h:9,t1:[160,216],t2:[120,162]},{h:6,t1:[132,178.2],t2:[99,133.65]},{h:9,t1:[216,291.6],t2:[162,218.7]}];
+const rate=(s,start,p)=>{const w=WAGE[s],we=(start===5||start===6)?1:0;return (p*w.t1[we]+(1-p)*w.t2[we])/w.h};
+const BUDGET={A:2383429.91,B:1654290.71,C:1439031.56,D:2558980.27};
+const f0=new Intl.NumberFormat('en-GB',{maximumFractionDigits:0}),f1=new Intl.NumberFormat('en-GB',{maximumFractionDigits:1,minimumFractionDigits:1}),f2=new Intl.NumberFormat('en-GB',{maximumFractionDigits:2,minimumFractionDigits:2}),f3=new Intl.NumberFormat('en-GB',{maximumFractionDigits:3,minimumFractionDigits:3});
+function ninv(p){const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.357751867269,-30.66479806614716,2.506628277459239],b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572],c=[-.007784894002430293,-.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],d=[.007784695709041462,.3224671290700398,2.445134137142996,3.754408661907416];const pl=.02425;let q,r;if(p<pl){q=Math.sqrt(-2*Math.log(p));return(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}if(p>1-pl){q=Math.sqrt(-2*Math.log(1-p));return-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}q=p-.5;r=q*q;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)}
+const z=p=>Math.round(ninv(p)*1e4)/1e4;
+const up=v=>Math.ceil(v-1e-9);
+const SRC=[
+ ['S1','M.-Mathilde Hospital case book, <i>Decision Making for Business</i> 2026: p. 13 (workload units include administration), Case C §4.2 (identical shifts every day), p. 19 and §6.1 (25% buffer, at least one type-1 nurse per shift), p. 23 (wage table 9.16), §1.2 (ward names).',''],
+ ['S2','Belgian Chamber of Representatives, Committee for Social Affairs, CRIV 55 COM 1317, p. 2 (3 April 2024), answer of minister Vandenbroucke to question 55041318C, citing the MAHA study (Belfius): sickness absence in hospitals 11.3% in H1 2023 (3.8% &lt; 30 days, 3.4% 1 month–1 year, 4.1% &gt; 1 year).','https://www.lachambre.be/doc/CCRI/pdf/55/ic1317.pdf'],
+ ['S3','Securex: guaranteed wage for employees, first 30 days paid by the employer, afterwards by the health insurance fund.','https://www.securex.be/nl/lex4you/werkgever/themas/vakantie-afwezigheid/ziekte-en-ongeval/heeft-een-bediende-recht-op-gewaarborgd-loon'],
+ ['S4','FPS Employment, Labour and Social Dialogue: statutory leave of 20 days (full-time, 5-day week), 10 public holidays, 38-hour week.','https://emploi.belgique.be/fr/themes/reglementation-du-travail/duree-du-travail-et-temps-de-repos/intervalles-de-repos'],
+ ['S5','Federal Council for Nursing: permanent training of at least 60 hours per 4 years to keep a special professional title or qualification.','https://consultativebodies.health.belgium.be/sites/default/files/documents/federale_raad_voor_verpleegkunde/19060705.pdf'],
+ ['S6','VRT NWS, 24 October 2025: end-of-career measures in the care sector, 12 / 24 / 36 extra days from age 45 / 50 / 55, with a choice for a premium.','https://www.vrt.be/vrtnws/nl/2025/10/24/zorgnet-icuro-wil-dat-zorgpersoneel-mag-kiezen-tussen-premie-of/'],
+ ['S7','KCE, Performance of the Belgian Health System (HSPA), indicator S10: age of practising nurses (2016).','https://www.healthybelgium.be/metadata/hspa/s10.pdf'],
+ ['S8','Folkard, S. &amp; Tucker, P. (2003). Shift work, safety and productivity. <i>Occupational Medicine</i>, 53(2), 95–101; summarised by NIOSH: 10-hour shifts +13%, 12-hour shifts +28%, evening +15%, night +28%.','https://www.cdc.gov/niosh/work-hour-training-for-nurses/longhours/mod3/12.html'],
+ ['S9','Folkard, S. &amp; Lombardi, D. A. (2004). Toward a “Risk Index” to assess work schedules. <i>Chronobiology International</i>, 21(6); pooled estimates: afternoon +18.3%, night +30.4% against the morning shift.','https://stacks.cdc.gov/view/cdc/213464'],
+ ['S10','ClinicalTrials.gov NCT02359071, nursing handover study: median handover time about 20 minutes per shift change, mostly 30 minutes or less.','https://clinicaltrials.gov/study/NCT02359071'],
+ ['S11','Carroll, J. &amp; Williams, M. (2013). Nursing handover, <i>HealthManagement</i>: 5.4 minutes per patient (2 to 13 minutes). Considered and rejected for these wards.','https://healthmanagement.org/c/hospital/IssueArticle/101722'],
+ ['S12','Drake, R. (2020). <i>British Journal of Nursing</i>: NHS target of 22% headroom, 16–34% in practice.','https://shura.shu.ac.uk/26002'],
+ ['S13','Royal College of Nursing (2025), workforce standards: at least 27% uplift.','https://www.rcn.org.uk/news-and-events/Press-Releases/Nursing-union-updates-its-workforce-standards'],
+ ['S14','Group decisions of DMfB group 2: long-term sickness not counted, end-of-career taken as days off, 100% of the fatigue risk counted as lost capacity.','']
+];
+const sref=c=>{const s=SRC.find(x=>x[0]===c);return s&&s[2]?`<a href="${s[2]}" target="_blank" rel="noopener">[${c}]</a>`:`[${c}]`};
+const sr=t=>t.replace(/\[(S\d+)\]/g,(m,c)=>sref(c));
+
+/* absence parts as share of contract time */
+const AGE=[.132,.150,.183],EOLD=[12,24,36];
+const eolDays=AGE.reduce((a,x,i)=>a+x*EOLD[i],0);
+const absParts=o=>[['Statutory leave (20 d)',20/260],['Public holidays (10 d)',10/260],['Sickness < 1 year',o.sick/100],['Sickness > 1 year',o.sickL?.041:0],['Training (15 h)',15/1976],['End-of-career leave 45+',eolDays/260*o.eolP/100]];
+const absA=o=>absParts(o).reduce((a,p)=>a+p[1],0);
+const RR=h=>h<=8?1:h<=10?1+.065*(h-8):1.13+.075*(h-10);
+const TODV={fl:[1,1.183,1.304],ni:[1,1.15,1.28]};
+const SHN=['Early','Late','Night'],SHH=[9,6,9];
+const fatF=(o,s)=>1+o.tau/100*((o.fl?RR(SHH[s])-1:0)+(o.tod?TODV[o.todSrc][s]-1:0));
+function capF(o,s){const h=SHH[s];let f=fatF(o,s);if(o.ho)f*=h/(h-o.hoMin/60);return f}
+
+const BUF=[
+ {k:'sl',org:'case',t:'Service level 66% / 55%',col:'var(--key)',
+  what:'Plans for more patients than the average: enough for 66% of days for other patients and 55% for OR patients. Per OR block: 2μ + z·√(2σ²); other patients: μ + z·σ.',
+  why:'The average alone leaves the ward short on half of the days. The case asks for a service level and the group chose 66% (minimum 60%) in Case B.',
+  val:'66% other patients, 55% OR patients. Range in the case: 60% minimum, 66% recommended by the group.',
+  src:'[S1] Case A and Case B; group choice in Case B.',
+  rel:'Imposed by the case, so it is not up for debate in Case E.',f:'z = NORMSINV(service level)'},
+ {k:'sh',org:'case',t:'Fixed shifts',col:'var(--str)',
+  what:'A shift is staffed for its busiest 3-hour block, because a nurse works the whole shift (Early 06–15, Late 15–21, Night 21–06).',
+  why:'Nurses work shifts, not 3-hour blocks; in the quieter blocks of a shift there is slack.',
+  val:'Fixed by the shift pattern of Case C.',
+  src:'[S1] Case C.',rel:'Imposed by the case.',f:'shift demand = MAX(blocks in the shift)'},
+ {k:'pk',org:'case',t:'Busiest day for all 7 days',col:'var(--hid)',
+  what:'Every day of the week is staffed like the busiest day (Friday for geriatrics and oncology, Thursday for rheumatology and intensive care).',
+  why:'Case C requires identical shifts and staffing on every day of the week, and every day has to meet demand.',
+  val:'Fixed by the case.',
+  src:'[S1] Case C §4.2.',rel:'Imposed by the case. Outside the case, a staffing level per weekday would save these hours (see the Daily_demand sheet of the Case E input).',f:'demand = MAX(Mon…Sun)'},
+ {k:'fl',org:'lit',t:'Fatigue: shift length',col:'var(--lit)',
+  what:'Error risk is flat during the first 8 hours of a shift and rises after that. The 9-hour Early and Night shifts get 6.5% more nurses; the 6-hour Late shift nothing.',
+  why:'Tired nurses work slower and make more errors. A 9-hour shift delivers less effective care per hour than an 8-hour shift, so a ward needs slightly more nurses to deliver the same care.',
+  val:'Fixed: 10 h = 1.13 and 12 h = 1.28 relative risk, linear in between, so 9 h = 1.065. Both studies agree on these values.',
+  src:'[S8] Folkard & Tucker (2003), Occupational Medicine; summarised by NIOSH.',
+  rel:'A meta-analysis of real accident and error data across shift systems, used by NIOSH in its fatigue training for nurses. It is the standard reference for shift length.',f:'× (1 + share × (RR(length) − 1))'},
+ {k:'tod',org:'lit',t:'Fatigue: time of day',col:'var(--lit2)',
+  what:'Error risk is higher in the afternoon/evening and highest at night, compared with the morning. Late gets +18.3%, Night +30.4% (added to the length effect: Night 1.369).',
+  why:'Night and evening work go against the body clock. The Late shift (15–21) and the Night shift (21–06) need more nurses for the same care.',
+  val:'Fixed: Folkard & Lombardi (2004) pooled values, afternoon +18.3%, night +30.4%. Lower values in the NIOSH summary: evening +15%, night +28%.',
+  src:'[S9] Folkard & Lombardi (2004), Chronobiology International; [S8] for the lower values.',
+  rel:'The Risk Index pools several studies and adds the time-of-day effect to the length effect. It is the model used by the UK Health and Safety Executive to assess rosters.',f:'× (1 + share × (RR(length) − 1 + RR(time) − 1))',seg:true},
+ {k:'ho',org:'lit',t:'Handover between shifts',col:'var(--lit)',
+  what:'At each shift change the leaving nurse hands over the patients. Shifts follow each other without overlap, so handover time is taken from care time.',
+  why:'Handover is essential for safe care but is not in the workload units. Without this buffer, the time is taken from patients or worked unpaid.',
+  val:'20 minutes per nurse per shift change (median); range 20–30 minutes. 9-h shifts × 1.038, 6-h shift × 1.059.',
+  src:'[S10] ClinicalTrials.gov NCT02359071 (median 20 min, mostly ≤ 30 min).',
+  rel:'Measured on hospital wards with a comparable shift change. The per-patient figure of [S11] was rejected: on these wards it gives 80–120 minutes.',f:'× hours / (hours − handover)'},
+ {k:'r1',org:'need',t:'Whole nurses on duty',col:'var(--hid)',
+  what:'The number of nurses that must be present on a shift is rounded up to a whole number, before absence is added.',
+  why:'A ward cannot be staffed with 8.01 nurses: if 8.01 are needed, 9 must be present. Skipping this rounding leaves the night shift of oncology with 8.1 nurses present on average instead of 9.',
+  val:'ROUNDUP(demand × fatigue × handover). Fixed. This is the minimum coverage per shift for Case E.',
+  src:'[S1] Case C (whole nurses per shift).',rel:'Needed for whole people; the same rounding as Case C.',f:'N = ROUNDUP(demand × factors)'},
+ {k:'ab',org:'lit',t:'Absence (leave, sickness, training, end of career)',col:'var(--exp)',
+  what:'Nurses on the payroll are not always on the ward. The pool of nurses is enlarged so that the required number is present on every shift.',
+  why:'Without it, leave and sickness are filled with overtime and stand-ins, which drives nurses out of the profession. It replaces the flat 25% of Case D with parts that each have a source.',
+  val:'24.0% of contract time → × 1.316. Fixed: leave 7.7%, public holidays 3.8%, training 0.8%, end-of-career 4.5%. Range: sickness 3.8–7.2% (we use 7.2%); +4.1% if long-term sickness is counted.',
+  src:'[S2] sickness, [S4] leave and holidays, [S5] training, [S6] + [S7] end of career, [S3] long-term sickness. Benchmarks: [S12] NHS 22%, [S13] RCN 27%.',
+  rel:'Belgian law and Belgian hospital data, so it fits a Belgian hospital better than a foreign benchmark. Higher than the UK benchmarks mainly because of Belgian end-of-career leave.',f:'× 1 / (1 − absence)'},
+ {k:'cy',org:'need',t:'Whole nurses scheduled, on 5-day lines',col:'var(--hid)',
+  what:'After absence, the number of nurses to schedule per shift per day is rounded up, and every nurse works a line of 5 days on and 2 off.',
+  why:'The roster assigns whole people to every day. With fewer lines, some days get one nurse too few and the ward is short once absence hits. These two roundings make the plan feasible.',
+  val:'scheduled P = ROUNDUP(N × 1.316); lines = ROUNDUP(7 × P / 5). Fixed.',
+  src:'[S1] Case D (cyclic requirement and 5-day lines).',rel:'The same structure as Case D; only the buffer in between differs.',f:'ROUNDUP(7 × ROUNDUP(N × absence) / 5)'}
+];
+const KEYS=BUF.map(b=>b.k),NK=KEYS.length;
+const DEF={sl:true,sh:true,pk:true,fl:true,tod:true,ho:true,r1:true,ab:true,cy:true,slO:66,slK:55,p:25,sick:7.2,sickL:false,eolP:100,tau:100,hoMin:20,todSrc:'fl',dep:'all'};
+const S={...DEF};
+const ALL0={sl:0,sh:0,pk:0,fl:0,tod:0,ho:0,r1:0,ab:0,cy:0};
+const PRE={
+ lit:{...DEF},
+ hi:{...DEF,sickL:true,hoMin:30},
+ lo:{...DEF,todSrc:'ni',tau:50,sick:3.8,eolP:50},
+ case:{...DEF,...ALL0,sl:true,sh:true,pk:true,r1:true,cy:true},
+ raw:{...DEF,...ALL0}
+};
+const PREKEYS=[...KEYS,'tau','hoMin','sick','sickL','eolP','todSrc'];
+const ICON='<svg class="ic" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 2 4 5.5v6.8c0 5.6 3.8 9.9 9 11.7 5.2-1.8 9-6.1 9-11.7V5.5z" fill="currentColor" opacity=".2"/><path d="M13 2 4 5.5v6.8c0 5.6 3.8 9.9 9 11.7 5.2-1.8 9-6.1 9-11.7V5.5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 13h8M13 9v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+
+function calc(o,d){
+  const D=DATA[d],zK=o.sl?z(o.slK/100):0,zO=o.sl?z(o.slO/100):0;
+  const n=(day,bl)=>{const i=day*8+bl;return (D.ok[i]+D.ov[i]+zK*D.a[i]+zO*D.b[i])/100};
+  const units=o.sh?SH:UNIT_BL,day=Array(7).fill(0),dayOK=Array(7).fill(0),dayOV=Array(7).fill(0);
+  let lines=0,cost=0,minCov=0;const pT=o.p/100;
+  for(let i=0;i<7;i++)for(let b=0;b<8;b++){const j=i*8+b;dayOK[i]+=3*(D.ok[j]+zK*D.a[j])/100;dayOV[i]+=3*(D.ov[j]+zO*D.b[j])/100}
+  for(const u of units){
+    let v=[...Array(7)].map((_,i)=>Math.max(...u.p.map(([off,bl])=>n((i+off)%7,bl))));
+    if(o.pk){const m=Math.max(...v);v=v.map(()=>m)}
+    const cf=capF(o,u.s);if(cf!==1)v=v.map(x=>x*cf);
+    if(o.sh)minCov+=up(Math.max(...v));
+    if(o.r1)v=v.map(up);
+    if(o.ab){const fa=1/(1-absA(o));v=v.map(x=>x*fa)}
+    if(o.cy)v=v.map(up);
+    const st=i=>u.prev?(i+6)%7:i;
+    if(o.cy){const sv=v.reduce((s,x)=>s+x,0);let L=up(Math.max(sv/5,Math.max(...v)));lines+=L;for(let i=0;i<7;i++){const hh=u.h*(v[i]+(5*L-sv)/7);day[i]+=hh;cost+=hh*rate(u.s,st(i),pT)}}
+    else for(let i=0;i<7;i++){day[i]+=u.h*v[i];cost+=u.h*v[i]*rate(u.s,st(i),pT)}
+  }
+  return {day,dayOK,dayOV,lines,cost,minCov};
+}
+/* Case D as written: service level, shifts, busiest day, rounded, × 1.25, rounded again, 5-day lines */
+function caseD(d,p){
+  const D=DATA[d],zK=z(.55),zO=z(.66),n=(day,bl)=>{const i=day*8+bl;return (D.ok[i]+D.ov[i]+zK*D.a[i]+zO*D.b[i])/100};
+  let lines=0,cost=0,hours=0,minCov=0;const day=Array(7).fill(0);
+  for(const u of SH){let m=Math.max(...[...Array(7)].map((_,i)=>Math.max(...u.p.map(([off,bl])=>n((i+off)%7,bl)))));
+    const r=up(up(m)*1.25);minCov+=up(m);const L=up(7*r/5);lines+=L;
+    for(let i=0;i<7;i++){const hh=u.h*5*L/7;day[i]+=hh;hours+=hh;cost+=hh*rate(u.s,u.prev?(i+6)%7:i,p/100)}}
+  return {lines,cost:cost*52,hours,day,minCov};
+}
+function stages(d){
+  const deps=d==='all'?DEP:[d],out=[];
+  for(let s=0;s<=NK;s++){
+    const o={...S};KEYS.forEach((k,i)=>o[k]=S[k]&&i<s);
+    const day=Array(7).fill(0),ok=Array(7).fill(0),ov=Array(7).fill(0);let cost=0,lines=0,minCov=0;
+    for(const x of deps){const r=calc(o,x);cost+=r.cost;lines+=r.lines;minCov+=r.minCov;for(let i=0;i<7;i++){day[i]+=r.day[i];ok[i]+=r.dayOK[i];ov[i]+=r.dayOV[i]}}
+    out.push({day,ok,ov,tot:day.reduce((a,b)=>a+b,0),cost:cost*52,lines,minCov});
+  }
+  return out;
+}
+const cdAll=d=>{const deps=d==='all'?DEP:[d];return deps.reduce((a,x)=>{const r=caseD(x,S.p);a.lines+=r.lines;a.cost+=r.cost;a.hours+=r.hours;a.minCov+=r.minCov;r.day.forEach((v,i)=>a.day[i]+=v);return a},{lines:0,cost:0,hours:0,minCov:0,day:Array(7).fill(0)})};
+
+const orgTag=b=>b.org==='case'?'imposed by the case':b.org==='lit'?'literature':'needed: whole people';
+const tg=document.getElementById('tgs');
+function rngLine(b){
+  if(b.k==='sl')return 'Case: 60% minimum; group choice 66% (other) / 55% (OR). [S1]';
+  if(b.k==='fl')return 'Risk fixed: 9 h = 1.065 (10 h 1.13, 12 h 1.28) '+sr('[S8]')+'. Share counted as lost capacity: 50–100% (we use 100%).';
+  if(b.k==='tod')return 'Late +15% to +18.3%, Night +28% to +30.4%; we use the pooled values '+sr('[S9]')+'. Same share-counted slider as shift length.';
+  if(b.k==='ho')return 'Range 20–30 min per nurse; we use the median, 20 min. '+sr('[S10]');
+  if(b.k==='r1')return 'Fixed: whole people on the ward '+sr('[S1]')+'.';
+  if(b.k==='ab')return 'Sickness 3.8–7.2% (we use 7.2%) '+sr('[S2]')+'; leave, holidays, training fixed by law '+sr('[S4]')+' '+sr('[S5]')+'. <a href="#detail">Details</a>';
+  if(b.k==='pk')return 'Fixed by Case C §4.2 '+sr('[S1]')+'.';
+  if(b.k==='sh')return 'Fixed by the shift pattern of Case C '+sr('[S1]')+'.';
+  return 'Fixed '+sr('[S1]')+'.';
+}
+tg.innerHTML=BUF.map(b=>`<div class="tg" id="tg_${b.k}"><span style="color:${b.col}">${ICON}</span><div><h3>${b.t}</h3><small>${orgTag(b)}</small></div><label class="sw"><input type="checkbox" id="c_${b.k}" aria-label="${b.t} on or off"><i></i></label>`+
+ (b.k==='sl'?'<div class="val"><span>other</span><input type="range" id="r_slO" min="60" max="80" step="1" aria-label="Service level other patients"><b class="num" id="v_slO"></b></div><div class="val"><span>OR</span><input type="range" id="r_slK" min="50" max="80" step="1" aria-label="Service level OR patients"><b class="num" id="v_slK"></b></div>':'')+
+ (b.k==='tod'?'<div class="val"><span>values</span><div class="seg" id="segTod"><button data-v="fl" type="button">Folkard &amp; Lombardi (+18.3 / +30.4%)</button><button data-v="ni" type="button">NIOSH (+15 / +28%)</button></div></div>':'')+
+ (b.k==='ho'?'<div class="val"><span>minutes</span><input type="range" id="r_ho" min="20" max="30" step="5" aria-label="Handover minutes per nurse"><b class="num" id="v_ho"></b></div>':'')+
+ (b.k==='ab'?'<div class="val"><small id="i_ab" style="color:var(--mut)"></small></div>':'')+
+ (['fl','tod'].includes(b.k)?`<div class="val"><span>risk counted</span><input type="range" id="r_tau_${b.k}" min="50" max="100" step="5" aria-label="Share of fatigue risk counted as lost capacity"><b class="num" id="v_tau_${b.k}"></b></div><div class="val"><small id="i_${b.k}" style="color:var(--mut)"></small></div>`:'')+
+ `<div class="rng">${rngLine(b)}</div></div>`).join('');
+const chipsHTML=['all',...DEP].map(d=>`<button data-d="${d}" type="button">${d==='all'?'Hospital':d+' · '+WARD[d]}</button>`).join('');
+['dep1','dep2'].forEach(id=>{const el=document.getElementById(id);el.innerHTML=chipsHTML;el.addEventListener('click',e=>{const d=e.target.closest('button')?.dataset.d;if(d){S.dep=d;render()}})});
+KEYS.forEach(k=>document.getElementById('c_'+k).addEventListener('change',e=>{S[k]=e.target.checked;render()}));
+[['slO','r_slO'],['slK','r_slK'],['hoMin','r_ho'],['sick','r_sick'],['eolP','r_eolP'],['tau','r_tau'],['tau','r_tau_fl'],['tau','r_tau_tod'],['p','r_p']].forEach(([k,id])=>document.getElementById(id).addEventListener('input',e=>{S[k]=+e.target.value;render()}));
+document.getElementById('c_sickL').addEventListener('change',e=>{S.sickL=e.target.checked;render()});
+document.getElementById('segTod').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(v){S.todSrc=v;render()}});
+document.getElementById('pre').addEventListener('click',e=>{const p=e.target.closest('button')?.dataset.p;if(!p)return;PREKEYS.forEach(k=>S[k]=PRE[p][k]);render()});
+
+const fe=v=>'€ '+f0.format(Math.round(v));
+const fm=v=>'€ '+(v/1e6).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})+'M';
+const svg=document.getElementById('svgW');let ST=null,CD=null;
+function drawWeek(){
+  if(!ST)return;const W=svg.clientWidth,H=svg.clientHeight,small=W<520;
+  const ml=small?40:56,mr=12,mt=18,mb=34,pw=W-ml-mr,ph=H-mt-mb;
+  const fin=ST[NK],max=Math.max(...fin.day,...CD.day,...ST[1].day)*1.08;
+  const y=v=>mt+ph-v/max*ph,bw=pw/7*.62;
+  const step=Math.pow(10,Math.floor(Math.log10(max/4)));const tk=[1,2,2.5,5,10].map(m=>m*step).find(s=>max/s<=6);
+  let g='';
+  for(let v=0;v<=max;v+=tk)g+=`<line x1="${ml}" x2="${W-mr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${ml-6}" y="${y(v)+4}" text-anchor="end">${f0.format(v)}</text>`;
+  for(let i=0;i<7;i++){
+    const x=ml+pw/7*i+(pw/7-bw)/2;let base=0;
+    const seg=(v,c)=>{if(v<=0.05)return;g+=`<rect x="${x}" y="${y(base+v)}" width="${bw}" height="${Math.max(0,y(base)-y(base+v))}" fill="${c}"/>`;base+=v};
+    seg(ST[0].ok[i],'var(--care)');seg(ST[0].ov[i],'var(--care2)');
+    for(let s=1;s<=NK;s++){const dv=ST[s].day[i]-ST[s-1].day[i];if(dv>0)seg(dv,BUF[s-1].col);else if(dv<0)base+=dv}
+    g+=`<text x="${x+bw/2}" y="${y(base)-6}" text-anchor="middle" font-weight="600">${f0.format(base)}</text>`;
+    g+=`<line x1="${x-4}" x2="${x+bw+4}" y1="${y(CD.day[i])}" y2="${y(CD.day[i])}" stroke="var(--mut)" stroke-width="3" stroke-dasharray="6 3"/>`;
+    g+=`<text x="${x+bw/2}" y="${H-12}" text-anchor="middle">${DAYS[i]}</text>`;
+  }
+  svg.innerHTML=g;
+}
+new ResizeObserver(drawWeek).observe(svg);
+const svgF=document.getElementById('svgF');
+function drawF(){
+  const W=svgF.clientWidth,H=svgF.clientHeight,ml=48,mr=16,mt=16,mb=40,pw=W-ml-mr,ph=H-mt-mb;
+  const x=h=>ml+(h-4)/8*pw,y=r=>mt+ph-(r-.95)/.65*ph;let g='';
+  const T=TODV[S.todSrc],k=S.tau/100;
+  [1,1.1,1.2,1.3,1.4,1.5].forEach(r=>g+=`<line x1="${ml}" x2="${W-mr}" y1="${y(r)}" y2="${y(r)}" stroke="var(--line)"/><text x="${ml-6}" y="${y(r)+4}" text-anchor="end">${f2.format(r)}</text>`);
+  [4,6,8,10,12].forEach(h=>g+=`<text x="${x(h)}" y="${H-18}" text-anchor="middle">${h} h</text>`);
+  g+=`<text x="${ml+pw/2}" y="${H-2}" text-anchor="middle" fill="var(--mut)">shift length</text>`;
+  const lines=[['Morning',0,'var(--lit)'],['Afternoon/evening',1,'var(--lit2)'],['Night',2,'var(--ink)']];
+  lines.forEach(([n,i,c])=>{let p='';for(let h=4;h<=12.001;h+=.25){const v=1+k*((S.fl?RR(h)-1:0)+(S.tod?T[i]-1:0));p+=(p?'L':'M')+x(h)+' '+y(v)}g+=`<path d="${p}" fill="none" stroke="${c}" stroke-width="3"/><text x="${W-mr-4}" y="${y(1+k*((S.fl?RR(12)-1:0)+(S.tod?T[i]-1:0)))-8}" text-anchor="end">${n}</text>`});
+  [[0,9,'Early'],[1,6,'Late'],[2,9,'Night']].forEach(([i,h,l])=>{const v=1+k*((S.fl?RR(h)-1:0)+(S.tod?T[i]-1:0));g+=`<circle cx="${x(h)}" cy="${y(v)}" r="6" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/><text x="${x(h)-10}" y="${y(v)+4}" text-anchor="end" font-weight="600">${l} ×${f3.format(v)}</text>`});
+  svgF.innerHTML=g;
+}
+new ResizeObserver(drawF).observe(svgF);
+
+function render(){
+  KEYS.forEach(k=>{document.getElementById('c_'+k).checked=S[k];document.getElementById('tg_'+k).classList.toggle('off',!S[k])});
+  [['slO','r_slO','%'],['slK','r_slK','%'],['hoMin','r_ho',' min'],['sick','r_sick','%'],['eolP','r_eolP','%'],['tau','r_tau','%'],['tau','r_tau_fl','%'],['tau','r_tau_tod','%'],['p','r_p','%']].forEach(([k,id,u])=>{document.getElementById(id).value=S[k];const v=document.getElementById(id.replace('r_','v_'));if(v)v.textContent=(k==='sick'?f1.format(S[k]):S[k])+u});
+  document.getElementById('c_sickL').checked=S.sickL;
+  document.querySelectorAll('#segTod button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.todSrc));
+  document.querySelectorAll('#pre button').forEach(b=>{const P=PRE[b.dataset.p];b.classList.toggle('on',PREKEYS.every(k=>KEYS.includes(k)&&!P[k]&&!S[k]?true:P[k]===S[k]||(KEYS.includes(k)&&!!P[k]===!!S[k]&&KEYS.includes(k))))});
+  document.querySelectorAll('.chips button').forEach(b=>b.classList.toggle('on',b.dataset.d===S.dep));
+  const st=stages(S.dep);ST=st;CD=cdAll(S.dep);
+  const raw=st[0].tot,plan=st[NK].tot,lab=S.dep==='all'?'Hospital':S.dep+' · '+WARD[S.dep];
+  const bud=S.dep==='all'?DEP.reduce((a,d)=>a+BUDGET[d],0):BUDGET[S.dep];
+  document.getElementById('kRaw').textContent=f0.format(raw)+' h';
+  document.getElementById('kPlan').textContent=f0.format(plan)+' h';
+  document.getElementById('kLines').textContent=S.cy?f0.format(st[NK].lines):'–';
+  document.getElementById('kLinesL').textContent=S.cy?`nurses on 5-day lines (Case D: ${CD.lines})`:'nurses (switch on 5-day lines)';
+  document.getElementById('kCost').textContent=fm(st[NK].cost);
+  document.getElementById('kBud').textContent=f0.format(st[NK].cost/bud*100)+'%';
+  document.getElementById('wfS').textContent=lab+', nurse-hours per week. Dashed line = Case D plan ('+f0.format(CD.hours)+' h).';
+  const mx=Math.max(plan,CD.hours,...st.map(s=>s.tot))*1.02,pc=v=>v/mx*100;
+  let h=`<div class="wr"><span>Raw mean demand<small>no service level, no shifts</small></span><div class="tr"><div class="bar" style="left:0;width:${pc(raw)}%;background:var(--care)"></div></div><span class="v num">${f0.format(raw)}</span></div>`;
+  BUF.forEach((b,i)=>{const d=st[i+1].tot-st[i].tot,lo=Math.min(st[i].tot,st[i+1].tot);
+    const sub=b.k==='sl'?`${S.slO}% / OR ${S.slK}%`:b.k==='tod'?(S.todSrc==='fl'?'Folkard & Lombardi':'NIOSH'):b.k==='ho'?S.hoMin+' min per nurse':b.k==='ab'?f1.format(absA(S)*100)+'% absent → ×'+f3.format(1/(1-absA(S))):b.k==='fl'||b.k==='tod'?'':orgTag(b);
+    h+=`<div class="wr${S[b.k]?'':' zero'}"><span>+ ${b.t}<small>${sub||orgTag(b)}</small></span><div class="tr"><div class="bar" style="left:${pc(lo)}%;width:${pc(Math.abs(d))}%;background:${b.col}"></div></div><span class="v num">${S[b.k]?(d>=0?'+':'−')+f0.format(Math.abs(d)):'off'}</span></div>`});
+  h+=`<div class="wr tot"><span>Planned</span><div class="tr"><div class="bar" style="left:0;width:${pc(plan)}%;background:linear-gradient(90deg,var(--care) ${raw/plan*100}%,var(--lit) ${raw/plan*100}%)"></div><div style="position:absolute;top:-4px;bottom:-4px;left:${pc(CD.hours)}%;border-left:3px dashed var(--mut)"></div></div><span class="v num">${f0.format(plan)}</span></div>`;
+  document.getElementById('wf').innerHTML=h;
+  document.getElementById('wkT').textContent='Per day: what patients need and what is planned ('+lab+')';
+  let t='<thead><tr><th>Day</th><th>Demand</th><th>Planned</th><th>Case D</th></tr></thead><tbody>';
+  for(let i=0;i<7;i++)t+=`<tr><td>${DAYS[i]}</td><td class="num">${f0.format(st[0].day[i])}</td><td class="num">${f0.format(st[NK].day[i])}</td><td class="num">${f0.format(CD.day[i])}</td></tr>`;
+  t+=`<tr><td><b>Week</b></td><td class="num"><b>${f0.format(raw)}</b></td><td class="num"><b>${f0.format(plan)}</b></td><td class="num"><b>${f0.format(CD.hours)}</b></td></tr></tbody>`;
+  document.getElementById('tbW').innerHTML=t;
+  document.getElementById('cards').innerHTML=BUF.map((b,i)=>{const d=st[i+1].tot-st[i].tot;return `<article class="card${S[b.k]?'':' off'}"><header><span style="color:${b.col}">${ICON}</span><h3>${b.t}</h3></header><span class="tag" style="background:${b.col}">${orgTag(b)}</span><dl><dt>What it does</dt><dd>${b.what}</dd><dt>Why we use it</dt><dd>${b.why}</dd><dt>Value</dt><dd>${b.val}</dd><dt>Source</dt><dd>${sr(b.src)}</dd><dt>Why this source</dt><dd>${b.rel}</dd><dt>Formula</dt><dd><code>${b.f}</code></dd></dl><div class="cost num"><span>${S[b.k]?(d>=0?'+':'−')+f0.format(Math.abs(d))+' h/week':'switched off'}</span><span>${S[b.k]?fe(st[i+1].cost-st[i].cost)+' / year':''}</span></div></article>`}).join('');
+  big(st);costs(st,bud);detail();compare();
+  drawWeek();
+}
+function detail(){
+  const parts=absParts(S),a=absA(S),mx=Math.max(...parts.map(p=>p[1]),.01);
+  document.getElementById('abTot').textContent=f1.format(a*100)+'%';
+  document.getElementById('abFac').textContent=`Buffer = 1 / (1 − ${f1.format(a*100)}%) = +${f1.format((1/(1-a)-1)*100)}%. For comparison: the case uses a flat 25%, the NHS 22%, the RCN 27%.`;
+  document.getElementById('abBars').innerHTML=`<div class="ab" style="font-weight:600;color:var(--mut)"><span>Part</span><span>days per month</span><b>% time</b></div>`+parts.map(p=>`<div class="ab"><span>${p[0]}</span><div class="tr"><div class="bar" style="width:${p[1]/mx*100}%"></div><span style="position:absolute;left:calc(${p[1]/mx*100}% + 6px);top:0;font-size:13px;white-space:nowrap">${f1.format(p[1]*260/12)} d / month</span></div><b class="num">${f1.format(p[1]*100)}%</b></div>`).join('');
+  document.getElementById('eolD').textContent=f1.format(eolDays);
+  const o={...S,fl:true,tod:true};
+  document.getElementById('faEx').textContent=SHN.map((n,i)=>`${n} +${f1.format((fatF(o,i)-1)*100)}%`).join(', ');
+  document.getElementById('i_ab').textContent=`${f1.format(a*100)}% absent → ×${f3.format(1/(1-a))}`;
+  document.getElementById('i_fl').textContent=`Early ×${f3.format(1+S.tau/100*(RR(9)-1))} · Late ×1.000 · Night ×${f3.format(1+S.tau/100*(RR(9)-1))}`+(S.tau<100?` (${S.tau}% counted)`:'');
+  document.getElementById('i_tod').textContent=`Late ×${f3.format(1+S.tau/100*(TODV[S.todSrc][1]-1))} · Night ×${f3.format(1+S.tau/100*(TODV[S.todSrc][2]-1))}`;
+  drawF();
+}
+function big(st){
+  const raw=st[0].tot,plan=st[NK].tot,lab=S.dep==='all'?'the hospital':S.dep+' · '+WARD[S.dep];
+  const parts=[['Demand, OR patients',st[0].ok.reduce((a,b)=>a+b,0),'var(--care)'],['Demand, other patients',st[0].ov.reduce((a,b)=>a+b,0),'var(--care2)']];
+  const grp=[['Service level',['sl'],'var(--key)'],['Fixed shifts',['sh'],'var(--str)'],['Busiest day and whole people',['pk','r1','cy'],'var(--hid)'],['Fatigue and handover',['fl','tod','ho'],'var(--lit)'],['Absence',['ab'],'var(--exp)']];
+  grp.forEach(([n,ks,c])=>parts.push([n,ks.reduce((a,k)=>{const i=KEYS.indexOf(k);return a+Math.max(0,st[i+1].tot-st[i].tot)},0),c]));
+  const tot=parts.reduce((a,p)=>a+p[1],0);const cells=parts.map(p=>p[1]/tot*100),fl=cells.map(Math.floor);const rem=100-fl.reduce((a,b)=>a+b,0);
+  cells.map((c,i)=>[c-fl[i],i]).sort((a,b)=>b[0]-a[0]).slice(0,rem).forEach(([,i])=>fl[i]++);
+  document.getElementById('g100').innerHTML=parts.map((p,i)=>`<i style="background:${p[2]}"></i>`.repeat(fl[i])).join('');
+  document.getElementById('g100L').innerHTML=parts.map((p,i)=>`<span><i style="background:${p[2]}"></i>${p[0]}: ${fl[i]}</span>`).join('');
+  const bufU=Math.round(100*(plan-raw)/plan);
+  document.getElementById('bigT').textContent='Buffer on top of the raw demand in '+lab;
+  document.getElementById('bigN').innerHTML=`+${f0.format((plan/raw-1)*100)}% <small>(+${f0.format(plan-raw)} h/week)</small>`;
+  document.getElementById('bigP').textContent=`Of every 100 planned hours, ${100-bufU} go to the average care demand and ${bufU} to buffers. Each square is 1% of the planned hours.`;
+}
+function costs(st,bud){
+  const bufC=st[NK].cost-st[0].cost;
+  document.getElementById('cBig').textContent=fm(bufC);
+  document.getElementById('cTxt').textContent=`wage cost per year on top of the raw demand (${f0.format(bufC/st[NK].cost*100)}% of the planned wage cost).`;
+  const rows=BUF.map((b,i)=>[b,st[i+1].cost-st[i].cost]);const mx=Math.max(...rows.map(r=>Math.abs(r[1])),1);
+  document.getElementById('cBars').innerHTML=rows.map(([b,c])=>`<div class="cr"><span>${b.t}<small>${orgTag(b)}</small></span><div class="tr"><div class="bar" style="width:${S[b.k]?Math.abs(c)/mx*100:0}%;background:${b.col}"></div></div><b class="num">${S[b.k]?fe(c):'off'}</b></div>`).join('')+`<div class="cr" style="font-weight:800"><span>All buffers</span><div class="tr"></div><b class="num">${fe(bufC)}</b></div>`;
+  document.getElementById('cTab').innerHTML=`<tbody><tr><td>Wage cost of the raw demand</td><td class="num">${fm(st[0].cost)}</td></tr><tr><td>Wage cost of this plan</td><td class="num"><b>${fm(st[NK].cost)}</b></td></tr><tr><td>Case D plan (25%, rounding twice)</td><td class="num">${fm(CD.cost)}</td></tr><tr><td>Difference with Case D</td><td class="num">${(st[NK].cost>=CD.cost?'+':'−')+fm(Math.abs(st[NK].cost-CD.cost))}</td></tr><tr><td>Case B budget (EWMA, 66%)</td><td class="num">${fm(bud)}</td></tr><tr><td>Share of budget used</td><td class="num"><b>${f0.format(st[NK].cost/bud*100)}%</b></td></tr></tbody>`;
+  const per=DEP.map(d=>{const s=stages(d);return [d,s[NK].cost,BUDGET[d]]});const m2=Math.max(...per.map(r=>Math.max(r[1],r[2])))*1.05;
+  document.getElementById('budBars').innerHTML=per.map(([d,c,b])=>`<div class="bud"><b>${d}</b><div class="tr"><div class="bar" style="width:${c/m2*100}%;background:${c/b>.9?'var(--exp)':'var(--care)'}"></div><div class="lim" style="left:${b/m2*100}%"></div></div><span class="num">${f0.format(c/b*100)}% · ${fm(b-c)} left</span></div>`).join('')+`<p class="note">${WARD.A} is closest to its budget: in Case E, fill it with internal transfers before hiring.</p>`;
+}
+function compare(){
+  let t='<thead><tr><th>Ward</th><th>Raw demand (h)</th><th>Case D (h)</th><th>This plan (h)</th><th>Nurses Case D</th><th>Nurses this plan</th><th>Required on duty per day (Case C → this plan)</th></tr></thead><tbody>';
+  let T=[0,0,0,0,0,0,0];
+  DEP.forEach(d=>{const s=stages(d),c=caseD(d,S.p);const r=[s[0].tot,c.hours,s[NK].tot,c.lines,s[NK].lines,c.minCov,s[NK].minCov];r.forEach((v,i)=>T[i]+=v);
+    t+=`<tr><td>${d} · ${WARD[d]}</td><td class="num">${f0.format(r[0])}</td><td class="num">${f0.format(r[1])}</td><td class="num">${f0.format(r[2])}</td><td class="num">${r[3]}</td><td class="num"><b>${S.cy?r[4]:'–'}</b></td><td class="num">${r[5]} → ${r[6]}</td></tr>`});
+  t+=`<tr><td><b>Total</b></td><td class="num"><b>${f0.format(T[0])}</b></td><td class="num"><b>${f0.format(T[1])}</b></td><td class="num"><b>${f0.format(T[2])}</b></td><td class="num"><b>${T[3]}</b></td><td class="num"><b>${S.cy?T[4]:'–'}</b></td><td class="num"><b>${T[5]} → ${T[6]}</b></td></tr></tbody>`;
+  document.getElementById('cmp').innerHTML=t;
+}
+document.getElementById('srcList').innerHTML=SRC.map(s=>`<li value="${s[0].slice(1)}"><b>[${s[0]}]</b> ${s[1]}${s[2]?` <a href="${s[2]}" target="_blank" rel="noopener">link</a>`:''}</li>`).join('');
+const doReset=()=>{Object.assign(S,DEF,{dep:S.dep});render()};
+document.getElementById('reset1').addEventListener('click',doReset);document.getElementById('reset2').addEventListener('click',doReset);
+render();
+}
+</script>
+</body>
+</html>

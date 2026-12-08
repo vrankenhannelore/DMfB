@@ -60,9 +60,17 @@ def vertaal_stipulatie(tekst):
     return out
 
 
+def bron_abcd():
+    """Newest version of the case A-D workbook, also when it was downloaded again as 'Case_ABCD_v2_fixesC (1).xlsx'."""
+    kandidaten = [f for f in os.listdir(BRON) if re.fullmatch(r"Case_ABCD_v2_fixesC( \(\d+\))?\.xlsx", f)]
+    if not kandidaten:
+        raise FileNotFoundError(f"Case_ABCD_v2_fixesC.xlsx not found in {BRON}.")
+    return os.path.join(BRON, max(kandidaten, key=lambda f: os.path.getmtime(os.path.join(BRON, f))))
+
+
 def main():
     ex = openpyxl.load_workbook(os.path.join(BRON, "Tables_exhibits.xlsx"), data_only=True)
-    abc = openpyxl.load_workbook(os.path.join(BRON, "Case_ABCD_v2_fixesC.xlsx"), data_only=True)
+    abc = openpyxl.load_workbook(bron_abcd(), data_only=True)
     cd = abc
 
     if os.path.exists(DOEL):

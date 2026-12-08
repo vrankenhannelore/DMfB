@@ -141,13 +141,13 @@ th{font-weight:600;color:var(--mut)}
 
 <header class="band top"><div class="wrap">
   <h1>Literature-based buffers: why each one is there, and what it costs</h1>
-  <p>From Case E onwards the group replaces the flat 25% and the double rounding of Cases C and D with buffers that each rest on a source. Everything is in nurse-hours per week. One nurse handles 100 workload units (WU) per 3-hour block. Switch a buffer on or off, move it within its literature range, and see the effect on hours, nurses and wage cost.</p>
+  <p>From Case E onwards the group replaces the flat 25% of Case D with buffers that each rest on a source. Everything is in nurse-hours per week. One nurse handles 100 workload units (WU) per 3-hour block. Switch a buffer on or off, move it within its literature range, and see the effect on hours, nurses and wage cost.</p>
   <div class="kpis">
     <div class="kpi"><b class="num" id="kRaw">–</b><span>raw care demand (h/week)</span></div>
     <div class="kpi"><b class="num" id="kPlan">–</b><span>planned with these buffers</span></div>
     <div class="kpi"><b class="num" id="kLines">–</b><span id="kLinesL">nurses on 5-day lines</span></div>
     <div class="kpi"><b class="num" id="kCost">–</b><span>wage cost per year</span></div>
-    <div class="kpi"><b class="num" id="kBud">–</b><span>of the Case B budget (66%)</span></div>
+    <div class="kpi"><b class="num" id="kBud">–</b><span>of the Case B budget (EWMA 66%)</span></div>
   </div>
 </div></header>
 
@@ -245,7 +245,7 @@ th{font-weight:600;color:var(--mut)}
     <p class="mut" style="margin:4px 0 8px;font-size:14px">Imposed by the case = in the case text. Literature = our own analysis, with a source.</p>
     <div id="cBars"></div>
     <h3 style="font-size:18px;margin-top:26px">Budget check per ward</h3>
-    <p class="mut" style="margin:4px 0 8px;font-size:14px">Wage cost of this plan against the Case B budget at 66% service level (black line = 100%).</p>
+    <p class="mut" style="margin:4px 0 8px;font-size:14px">Wage cost of this plan against the Case B budget, EWMA at 66% service level (black line = 100%).</p>
     <div id="budBars"></div>
   </div>
 </div></section>
@@ -253,14 +253,13 @@ th{font-weight:600;color:var(--mut)}
 <section class="band week"><div class="wrap two">
   <div>
     <h2>Compared with the Case D plan</h2>
-    <p style="max-width:62ch">Case D plans with a flat 25% and rounds twice (Case C rounds every shift up, Case D multiplies that rounded number by 1.25 and rounds again). The literature plan rounds once, at the end, and sizes each buffer from a source. Fewer nurses are needed on the floor; more nurses are needed in the pool behind them.</p>
+    <p style="max-width:62ch">Both plans round three times, because each step needs whole people: nurses present on a shift, nurses scheduled per day, and nurses on 5-day lines. The difference is what sits in between. Case D adds a flat 25%; this plan adds fatigue and handover before the first rounding and a sourced absence buffer of 31.6% before the second. Every shift passes the check: average present ≥ required on duty.</p>
     <div class="scroll"><table id="cmp"></table></div>
   </div>
   <div>
     <h2>What we left out, and why</h2>
     <ul class="flow x">
       <li><b>The flat 25% of Case D.</b> It has no source, is the same for every ward and is applied to nurses on duty rather than to contract time. The absence buffer replaces it.</li>
-      <li><b>Rounding twice.</b> A rounded result is a decision, not a new input. One rounding at the end gives the same whole people with fewer hours.</li>
       <li><b>Separate administration time.</b> The workload units already include administrative tasks (case p. 13).</li>
       <li><b>Handover at 5.4 minutes per patient</b> [S11]. With 14–23 patients per nurse on these wards it gives 80–120 minutes per shift change, which is not realistic. We use the time per nurse instead.</li>
     </ul>
@@ -283,7 +282,7 @@ const BSH=[2,2,0,0,0,1,1,2];
 const UNIT_BL=BL.map((b,i)=>({n:b+'h',h:3,s:BSH[i],prev:i<2,p:[[0,i]]}));
 const WAGE=[{h:9,t1:[160,216],t2:[120,162]},{h:6,t1:[132,178.2],t2:[99,133.65]},{h:9,t1:[216,291.6],t2:[162,218.7]}];
 const rate=(s,start,p)=>{const w=WAGE[s],we=(start===5||start===6)?1:0;return (p*w.t1[we]+(1-p)*w.t2[we])/w.h};
-const BUDGET={A:2388405.50,B:1681619.68,C:1398422.52,D:2519750.22};
+const BUDGET={A:2383429.91,B:1654290.71,C:1439031.56,D:2558980.27};
 const f0=new Intl.NumberFormat('en-GB',{maximumFractionDigits:0}),f1=new Intl.NumberFormat('en-GB',{maximumFractionDigits:1,minimumFractionDigits:1}),f2=new Intl.NumberFormat('en-GB',{maximumFractionDigits:2,minimumFractionDigits:2}),f3=new Intl.NumberFormat('en-GB',{maximumFractionDigits:3,minimumFractionDigits:3});
 function ninv(p){const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.357751867269,-30.66479806614716,2.506628277459239],b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572],c=[-.007784894002430293,-.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],d=[.007784695709041462,.3224671290700398,2.445134137142996,3.754408661907416];const pl=.02425;let q,r;if(p<pl){q=Math.sqrt(-2*Math.log(p));return(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}if(p>1-pl){q=Math.sqrt(-2*Math.log(1-p));return-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}q=p-.5;r=q*q;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)}
 const z=p=>Math.round(ninv(p)*1e4)/1e4;
@@ -353,27 +352,32 @@ const BUF=[
   val:'20 minutes per nurse per shift change (median); range 20–30 minutes. 9-h shifts × 1.038, 6-h shift × 1.059.',
   src:'[S10] ClinicalTrials.gov NCT02359071 (median 20 min, mostly ≤ 30 min).',
   rel:'Measured on hospital wards with a comparable shift change. The per-patient figure of [S11] was rejected: on these wards it gives 80–120 minutes.',f:'× hours / (hours − handover)'},
+ {k:'r1',org:'need',t:'Whole nurses on duty',col:'var(--hid)',
+  what:'The number of nurses that must be present on a shift is rounded up to a whole number, before absence is added.',
+  why:'A ward cannot be staffed with 8.01 nurses: if 8.01 are needed, 9 must be present. Skipping this rounding leaves the night shift of oncology with 8.1 nurses present on average instead of 9.',
+  val:'ROUNDUP(demand × fatigue × handover). Fixed. This is the minimum coverage per shift for Case E.',
+  src:'[S1] Case C (whole nurses per shift).',rel:'Needed for whole people; the same rounding as Case C.',f:'N = ROUNDUP(demand × factors)'},
  {k:'ab',org:'lit',t:'Absence (leave, sickness, training, end of career)',col:'var(--exp)',
   what:'Nurses on the payroll are not always on the ward. The pool of nurses is enlarged so that the required number is present on every shift.',
   why:'Without it, leave and sickness are filled with overtime and stand-ins, which drives nurses out of the profession. It replaces the flat 25% of Case D with parts that each have a source.',
   val:'24.0% of contract time → × 1.316. Fixed: leave 7.7%, public holidays 3.8%, training 0.8%, end-of-career 4.5%. Range: sickness 3.8–7.2% (we use 7.2%); +4.1% if long-term sickness is counted.',
   src:'[S2] sickness, [S4] leave and holidays, [S5] training, [S6] + [S7] end of career, [S3] long-term sickness. Benchmarks: [S12] NHS 22%, [S13] RCN 27%.',
   rel:'Belgian law and Belgian hospital data, so it fits a Belgian hospital better than a foreign benchmark. Higher than the UK benchmarks mainly because of Belgian end-of-career leave.',f:'× 1 / (1 − absence)'},
- {k:'cy',org:'need',t:'Whole nurses on 5-day lines (one rounding)',col:'var(--hid)',
-  what:'Every nurse works a line of 5 days on and 2 off. The number of lines per shift is rounded up once, at the end.',
-  why:'A roster consists of whole people. Rounding once instead of twice gives the same whole people with fewer hours.',
-  val:'lines = ROUNDUP(7 × required on duty / 5). Fixed.',
-  src:'[S1] Case D (5-day lines).',rel:'The way the case builds the roster; the single rounding is our choice.',f:'ROUNDUP(7 × demand / 5)'}
+ {k:'cy',org:'need',t:'Whole nurses scheduled, on 5-day lines',col:'var(--hid)',
+  what:'After absence, the number of nurses to schedule per shift per day is rounded up, and every nurse works a line of 5 days on and 2 off.',
+  why:'The roster assigns whole people to every day. With fewer lines, some days get one nurse too few and the ward is short once absence hits. These two roundings make the plan feasible.',
+  val:'scheduled P = ROUNDUP(N × 1.316); lines = ROUNDUP(7 × P / 5). Fixed.',
+  src:'[S1] Case D (cyclic requirement and 5-day lines).',rel:'The same structure as Case D; only the buffer in between differs.',f:'ROUNDUP(7 × ROUNDUP(N × absence) / 5)'}
 ];
 const KEYS=BUF.map(b=>b.k),NK=KEYS.length;
-const DEF={sl:true,sh:true,pk:true,fl:true,tod:true,ho:true,ab:true,cy:true,slO:66,slK:55,p:25,sick:7.2,sickL:false,eolP:100,tau:100,hoMin:20,todSrc:'fl',dep:'all'};
+const DEF={sl:true,sh:true,pk:true,fl:true,tod:true,ho:true,r1:true,ab:true,cy:true,slO:66,slK:55,p:25,sick:7.2,sickL:false,eolP:100,tau:100,hoMin:20,todSrc:'fl',dep:'all'};
 const S={...DEF};
-const ALL0={sl:0,sh:0,pk:0,fl:0,tod:0,ho:0,ab:0,cy:0};
+const ALL0={sl:0,sh:0,pk:0,fl:0,tod:0,ho:0,r1:0,ab:0,cy:0};
 const PRE={
  lit:{...DEF},
  hi:{...DEF,sickL:true,hoMin:30},
  lo:{...DEF,todSrc:'ni',tau:50,sick:3.8,eolP:50},
- case:{...DEF,...ALL0,sl:true,sh:true,pk:true,cy:true},
+ case:{...DEF,...ALL0,sl:true,sh:true,pk:true,r1:true,cy:true},
  raw:{...DEF,...ALL0}
 };
 const PREKEYS=[...KEYS,'tau','hoMin','sick','sickL','eolP','todSrc'];
@@ -390,7 +394,9 @@ function calc(o,d){
     if(o.pk){const m=Math.max(...v);v=v.map(()=>m)}
     const cf=capF(o,u.s);if(cf!==1)v=v.map(x=>x*cf);
     if(o.sh)minCov+=up(Math.max(...v));
+    if(o.r1)v=v.map(up);
     if(o.ab){const fa=1/(1-absA(o));v=v.map(x=>x*fa)}
+    if(o.cy)v=v.map(up);
     const st=i=>u.prev?(i+6)%7:i;
     if(o.cy){const sv=v.reduce((s,x)=>s+x,0);let L=up(Math.max(sv/5,Math.max(...v)));lines+=L;for(let i=0;i<7;i++){const hh=u.h*(v[i]+(5*L-sv)/7);day[i]+=hh;cost+=hh*rate(u.s,st(i),pT)}}
     else for(let i=0;i<7;i++){day[i]+=u.h*v[i];cost+=u.h*v[i]*rate(u.s,st(i),pT)}
@@ -425,6 +431,7 @@ function rngLine(b){
   if(b.k==='fl')return 'Risk fixed: 9 h = 1.065 (10 h 1.13, 12 h 1.28) '+sr('[S8]')+'. Share counted as lost capacity: 50–100% (we use 100%).';
   if(b.k==='tod')return 'Late +15% to +18.3%, Night +28% to +30.4%; we use the pooled values '+sr('[S9]')+'. Same share-counted slider as shift length.';
   if(b.k==='ho')return 'Range 20–30 min per nurse; we use the median, 20 min. '+sr('[S10]');
+  if(b.k==='r1')return 'Fixed: whole people on the ward '+sr('[S1]')+'.';
   if(b.k==='ab')return 'Sickness 3.8–7.2% (we use 7.2%) '+sr('[S2]')+'; leave, holidays, training fixed by law '+sr('[S4]')+' '+sr('[S5]')+'. <a href="#detail">Details</a>';
   if(b.k==='pk')return 'Fixed by Case C §4.2 '+sr('[S1]')+'.';
   if(b.k==='sh')return 'Fixed by the shift pattern of Case C '+sr('[S1]')+'.';
@@ -532,7 +539,7 @@ function detail(){
 function big(st){
   const raw=st[0].tot,plan=st[NK].tot,lab=S.dep==='all'?'the hospital':S.dep+' · '+WARD[S.dep];
   const parts=[['Demand, OR patients',st[0].ok.reduce((a,b)=>a+b,0),'var(--care)'],['Demand, other patients',st[0].ov.reduce((a,b)=>a+b,0),'var(--care2)']];
-  const grp=[['Service level',['sl'],'var(--key)'],['Fixed shifts',['sh'],'var(--str)'],['Busiest day and whole people',['pk','cy'],'var(--hid)'],['Fatigue and handover',['fl','tod','ho'],'var(--lit)'],['Absence',['ab'],'var(--exp)']];
+  const grp=[['Service level',['sl'],'var(--key)'],['Fixed shifts',['sh'],'var(--str)'],['Busiest day and whole people',['pk','r1','cy'],'var(--hid)'],['Fatigue and handover',['fl','tod','ho'],'var(--lit)'],['Absence',['ab'],'var(--exp)']];
   grp.forEach(([n,ks,c])=>parts.push([n,ks.reduce((a,k)=>{const i=KEYS.indexOf(k);return a+Math.max(0,st[i+1].tot-st[i].tot)},0),c]));
   const tot=parts.reduce((a,p)=>a+p[1],0);const cells=parts.map(p=>p[1]/tot*100),fl=cells.map(Math.floor);const rem=100-fl.reduce((a,b)=>a+b,0);
   cells.map((c,i)=>[c-fl[i],i]).sort((a,b)=>b[0]-a[0]).slice(0,rem).forEach(([,i])=>fl[i]++);
@@ -549,7 +556,7 @@ function costs(st,bud){
   document.getElementById('cTxt').textContent=`wage cost per year on top of the raw demand (${f0.format(bufC/st[NK].cost*100)}% of the planned wage cost).`;
   const rows=BUF.map((b,i)=>[b,st[i+1].cost-st[i].cost]);const mx=Math.max(...rows.map(r=>Math.abs(r[1])),1);
   document.getElementById('cBars').innerHTML=rows.map(([b,c])=>`<div class="cr"><span>${b.t}<small>${orgTag(b)}</small></span><div class="tr"><div class="bar" style="width:${S[b.k]?Math.abs(c)/mx*100:0}%;background:${b.col}"></div></div><b class="num">${S[b.k]?fe(c):'off'}</b></div>`).join('')+`<div class="cr" style="font-weight:800"><span>All buffers</span><div class="tr"></div><b class="num">${fe(bufC)}</b></div>`;
-  document.getElementById('cTab').innerHTML=`<tbody><tr><td>Wage cost of the raw demand</td><td class="num">${fm(st[0].cost)}</td></tr><tr><td>Wage cost of this plan</td><td class="num"><b>${fm(st[NK].cost)}</b></td></tr><tr><td>Case D plan (25%, rounding twice)</td><td class="num">${fm(CD.cost)}</td></tr><tr><td>Difference with Case D</td><td class="num">${(st[NK].cost>=CD.cost?'+':'−')+fm(Math.abs(st[NK].cost-CD.cost))}</td></tr><tr><td>Case B budget (66%)</td><td class="num">${fm(bud)}</td></tr><tr><td>Share of budget used</td><td class="num"><b>${f0.format(st[NK].cost/bud*100)}%</b></td></tr></tbody>`;
+  document.getElementById('cTab').innerHTML=`<tbody><tr><td>Wage cost of the raw demand</td><td class="num">${fm(st[0].cost)}</td></tr><tr><td>Wage cost of this plan</td><td class="num"><b>${fm(st[NK].cost)}</b></td></tr><tr><td>Case D plan (25%, rounding twice)</td><td class="num">${fm(CD.cost)}</td></tr><tr><td>Difference with Case D</td><td class="num">${(st[NK].cost>=CD.cost?'+':'−')+fm(Math.abs(st[NK].cost-CD.cost))}</td></tr><tr><td>Case B budget (EWMA, 66%)</td><td class="num">${fm(bud)}</td></tr><tr><td>Share of budget used</td><td class="num"><b>${f0.format(st[NK].cost/bud*100)}%</b></td></tr></tbody>`;
   const per=DEP.map(d=>{const s=stages(d);return [d,s[NK].cost,BUDGET[d]]});const m2=Math.max(...per.map(r=>Math.max(r[1],r[2])))*1.05;
   document.getElementById('budBars').innerHTML=per.map(([d,c,b])=>`<div class="bud"><b>${d}</b><div class="tr"><div class="bar" style="width:${c/m2*100}%;background:${c/b>.9?'var(--exp)':'var(--care)'}"></div><div class="lim" style="left:${b/m2*100}%"></div></div><span class="num">${f0.format(c/b*100)}% · ${fm(b-c)} left</span></div>`).join('')+`<p class="note">${WARD.A} is closest to its budget: in Case E, fill it with internal transfers before hiring.</p>`;
 }
