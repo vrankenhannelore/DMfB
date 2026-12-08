@@ -8,7 +8,7 @@ from openpyxl.chart import Reference, ScatterChart, Series
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 
-from case_e import BLAD, DAGNAAM, DEPTS, F, INPUT_BLADEN, METHODEN, OPT, PARAM_LABELS, SHIFT_NAAM, patroon_dagen
+from case_e import BLAD, DAGNAAM, DEPTS, F, INPUT_BLADEN, METHODEN, OPT, PARAM_LABELS, SHIFT_NAAM, patroon_dagen, pool_kost
 
 TITEL = Font(name="Calibri", size=14, bold=True)
 VET = Font(name="Calibri", size=11, bold=True)
@@ -266,9 +266,12 @@ def schrijf_excel(res, pad):
             c.number_format = "0" if k == 4 else DEC2
 
     ws = wb.create_sheet(BLAD["e3"])
-    breedtes(ws, [12, 24, 12, 44, 10, 12, 11, 12, 26, 11])
+    breedtes(ws, [12, 24, 12, 44, 10, 12, 11, 12, 26, 11, 14])
     r = blad_kop(ws, "E3 - Assignment of nurses to lines",
-                 "Giano steps 1-3, with transfers between departments (step 2b) before new nurses are hired.")
+                 "Giano steps 1-3, with transfers between departments (step 2b) before new nurses are hired. "
+                 f"Each transfer has a one-off reorientation cost: {int(I['herorient_diensten'])} shifts of 8 hours at "
+                 f"{100 * I['herorient_productiviteit']:.0f}% productivity, {100 * I['herorient_begeleiding']:.0f}% "
+                 "of each shift guided by a type 1 colleague.")
     sam = []
     for d in DEPTS:
         t = res["toew"][d]
@@ -276,13 +279,23 @@ def schrijf_excel(res, pad):
         eigen = [n for n in t["actief"] if not n["nieuw"] and n["herkomst"] == d]
         sam.append([d, "Giano with transfers", len(eigen), sum(n["score"] for n in eigen),
                     sum(1 for n in eigen if n["stap"] == 2), len(t["in_"]), len(t["uit"]),
-                    sum(n["rate"] for n in t["actief"] if n["nieuw"]), t["overschot"], len(t["pool"])])
+                    sum(n["rate"] for n in t["actief"] if n["nieuw"]), t["overschot"], len(t["pool"]),
+                    t["herorient_kost"]])
         sam.append([d, "Exact model (benchmark)", il["n_toegewezen"], il["score"], il["subst"], None, None,
-                    il["aanwerving_fte"], il["overschot_fte"], il["pool"]])
+                    il["aanwerving_fte"], il["overschot_fte"], il["pool"], None])
+    toew = res["toew"]
+    sam.append(["Total", "Giano with transfers", None, None, None, sum(len(toew[d]["in_"]) for d in DEPTS),
+                sum(len(toew[d]["uit"]) for d in DEPTS),
+                sum(n["rate"] for d in DEPTS for n in toew[d]["actief"] if n["nieuw"]),
+                sum(toew[d]["overschot"] for d in DEPTS), sum(len(toew[d]["pool"]) for d in DEPTS),
+                res["pool_info"]["herorient_kost"]])
     r = kopje(ws, r, "Summary")
     r = tabel(ws, r, ["Department", "Method", "Own nurses placed", "Sum of preference scores", "Type 1 on type 2 line",
-                      "Transferred in", "Transferred out", "New hires (FTE)", "Surplus (FTE)", "Floating pool"], sam,
-              fmt=[None, None, "0", "0", "0", "0", "0", DEC2, DEC2, "0"])
+                      "Transferred in", "Transferred out", "New hires (FTE)", "Surplus (FTE)", "Floating pool",
+                      "Reorientation cost (one-off)"], sam,
+              fmt=[None, None, "0", "0", "0", "0", "0", DEC2, DEC2, "0", EUR])
+    for c in ws[r - 2]:
+        c.font = VET
     stap_naam = {1: "Step 1 (preference)", 2: "Step 2 (remaining lines)", 3: "Step 3 (new hire)"}
     for d in DEPTS:
         t = res["toew"][d]
@@ -684,22 +697,23 @@ def schrijf_buffer(wb, res):
     rij = res["buffersweep"]["rijen"]
     budget = sum(I["budget"].get(d) or 0 for d in DEPTS)
     ws = wb.create_sheet(BLAD["e9"])
-    breedtes(ws, [10, 15, 24, 8, 10, 10, 10, 8, 14, 10, 11, 10, 11, 14, 12, 10, 11])
+    breedtes(ws, [10, 15, 24, 8, 10, 10, 10, 8, 14, 14, 14, 10, 11, 10, 11, 14, 12, 10, 11])
     r = blad_kop(ws, "E9 - Buffer and leave",
                  "For each buffer of case D: new lines, assignment and exact roster; leave is always granted or may be "
                  "refused at a penalty of 100.")
     leave = lambda x: "Always granted" if x["verlof_hard"] else "May be refused"
-    r = kopje(ws, r, "Whole hospital (cost includes the floating pool)")
+    r = kopje(ws, r, "Whole hospital (cost includes the floating pool; reorientation cost is one-off)")
     rows = [[_buf_label(x["buffer"]), leave(x), "  ".join(f"{d} {'/'.join(map(str, x['eis'][d]))}" for d in DEPTS),
              x["lijnen"], x["mensen"], x["aanw_n"], x["aanw_fte"], x["pool"], x["kost"] * 13,
-             x["kost"] * 13 / budget if budget else None, x["pct_gedekt"], x["tekort"], x["uren_onbenut"],
+             x["herorient_kost"], x["kost"] * 13 + x["herorient_kost"], x["kost"] * 13 / budget if budget else None, x["pct_gedekt"], x["tekort"], x["uren_onbenut"],
              x["kost_onbenut"] * 13, x["sterke_aversie"], x["verlof_toegekend"], x["verlof_geweigerd"]] for x in rij]
     r = tabel(ws, r, ["Buffer", "Leave", "Cyclic requirement (E/L/N)", "Lines", "Nurses (incl. pool)", "New hires",
-                      "New hires (FTE)", "Floating pool", "Personnel cost per year", "Share of budget",
+                      "New hires (FTE)", "Floating pool", "Personnel cost per year", "Reorientation cost (one-off)",
+                      "Cost in year 1 incl. reorientation", "Share of budget",
                       "Shifts fully covered", "Shortage (4 weeks)", "Unused hours (4 weeks)",
                       "Cost of unused hours and pool per year", "Shifts with strong aversion", "Leave granted",
                       "Leave days refused"], rows,
-              fmt=[None, None, None, "0", "0", "0", DEC2, "0", EUR, PCT, PCT, "0", NUM, EUR, "0", PCT, "0"])
+              fmt=[None, None, None, "0", "0", "0", DEC2, "0", EUR, EUR, EUR, PCT, PCT, "0", NUM, EUR, "0", PCT, "0"])
     r = kopje(ws, r, "Extra cost per buffer step (leave always granted)")
     rows = [[f"{_buf_label(x['van'])} to {_buf_label(x['naar'])}", x["extra_kost"], x["extra_pp"] / 100, x["minder_tekort"],
              x["kost_per_pp"], x["kost_per_tekort"], x["extra_onbenut"]] for x in buffer_marginaal(rij)]
@@ -744,9 +758,15 @@ def schrijf_gevoelig(wb, res):
     r = kopje(ws, r, "Minimum type 1 nurses per shift in the monthly roster (same staffing, exact ILP)")
     rows = [[x["t1"], x["dept"], x["tekort"], x["tekort_t1"], x["pct_gedekt"], x["boven_min"], x["sterke_aversie"],
              x["voorkeur"], x["kost"] * 13] for x in res["gevoelig_type1"]]
-    tabel(ws, r, ["Type 1 per shift", "Department", "Missing nurses", "Missing type 1", "Shifts fully covered",
-                  "Nurses above minimum", "Shifts with strong aversion", "Total aversion", "Personnel cost per year"],
-          rows, fmt=["0", None, "0", "0", PCT, "0", "0", NUM, EUR])
+    r = tabel(ws, r, ["Type 1 per shift", "Department", "Missing nurses", "Missing type 1", "Shifts fully covered",
+                      "Nurses above minimum", "Shifts with strong aversion", "Total aversion", "Personnel cost per year"],
+              rows, fmt=["0", None, "0", "0", PCT, "0", "0", NUM, EUR])
+    r = kopje(ws, r, "Reorientation cost of transfers (productivity and number of reorientation shifts)")
+    rows = [[x["productiviteit"], x["diensten"], x["verhuisd"], x["kost"], x["pool_maand_kost"],
+             "yes" if x["goedkoper_dan_pool"] else "no", x["breakeven_diensten"]] for x in res["gevoelig_herorient"]]
+    tabel(ws, r, ["Productivity", "Reorientation shifts", "Nurses transferred", "Total one-off cost",
+                  "Pool wages of these nurses (4 weeks)", "Cheaper than the pool?", "Break-even shifts"],
+          rows, fmt=[PCT0, "0", "0", EUR, EUR, None, DEC])
 
 
 def keuzes(res):
@@ -787,6 +807,8 @@ def keuzes(res):
          "Type 1 nurses are scarce and nights are the hardest to fill."),
         ("Giano", f"A nurse without a line in her own department is first transferred to an open line elsewhere; the floating pool stays below {100 * I['max_floating']:.0f}%.",
          "Feedback: keep floating nurses to a minimum; a transfer saves a new hire."),
+        ("Giano", f"A transfer has a one-off reorientation cost = {int(I['herorient_diensten'])} shifts x 8 hours x [(1 - {I['herorient_productiviteit']:.2f}) x base hourly wage + {I['herorient_begeleiding']:.2f} x base hourly wage of type 1]: about 300 EUR for type 2 and 360 EUR for type 1.",
+         "Gnanlet & Gilland (2014), European Journal of Operational Research 238(1): lower productivity when nurses work in another unit. Shown separately in E3 and E9, not in the yearly cost."),
         ("Giano", "New hires: employment rate = remaining budget, rounded to 0.25 (at least 0.5); preference 5 for every shift.",
          "Section 6.4: new nurses are 'all equal and indifferent'."),
         ("Monthly roster", "28 days; hard rules: one shift per day, leave, contract rules, at most 6 working days per week and in a row, no Early or Late after a Night.",

@@ -231,6 +231,10 @@ def main():
 
     r = kopje(ws, r, "Model settings")
     fb = [("buffer_rooster", 0, "Feedback: no buffer in the monthly roster", PCT0),
+          ("herorient_diensten", 3, "Own choice: 3 shifts of 8 hours", "0"),
+          ("herorient_productiviteit", 0.5, "Gnanlet & Gilland (2014)", PCT0),
+          ("herorient_begeleiding", 0.25, "Own choice: guided by a type 1 colleague", PCT0),
+          ("float_productiviteit", 0.75, "Prepared for case F (not used yet)", PCT0),
           ("max_floating", 0.02, "Feedback: about 2%", PCT0),
           ("overuren_factor", 1, "Own choice", DEC2),
           ("mip_gap", 0.005, "Feedback: 0.5%", "0.0%"),
