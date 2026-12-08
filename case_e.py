@@ -1,6 +1,6 @@
-"""Case E (shift scheduling): solves E0-E10 and writes Case_E.xlsx and Case_E_inleverbestand.xlsx.
+"""Case E (shift scheduling): solves E0-E9 and writes Case_E.xlsx and Case_E_inleverbestand.xlsx.
 
-Run:  python case_e.py [--quick] [--no-sweep] [--no-buffer-sweep] [--sweep N]
+Run:  python case_e.py [--quick] [--no-sweep] [--sweep N]
 Shift codes in the code: 0 = Early, 1 = Late, 2 = Night, 3 = free.
 """
 import math
@@ -40,13 +40,12 @@ def arg_waarde(naam, standaard=None):
 
 SNEL = "--quick" in sys.argv or "--snel" in sys.argv
 GEEN_SWEEP = "--no-sweep" in sys.argv or "--geen-sweep" in sys.argv
-GEEN_BUFFERSWEEP = "--no-buffer-sweep" in sys.argv or "--geen-buffersweep" in sys.argv
 SWEEP_BESTAND = os.path.join(HIER, "e7_sweep_results.json")
 
 BLAD = dict(overzicht="Overview", keuzes="Assumptions", herkomst="Inputs A-D", param="Parameters", verpl="Nurses",
             pref="Preferences", e0="E0 Current roster", e12="E1-E2 Lines and budget", e3="E3 Assignment",
-            e4="E4 Rosters", e5="E5-E6 Methods", e7="E7 Trade-offs", e8="E8 Demand", e9="E9 Buffer and leave",
-            e10="E10 Sensitivity")
+            e4="E4 Rosters", e5="E5-E6 Methods", e7="E7 Trade-offs", e8="E8 Demand",
+            e9="E9 Sensitivity")
 INPUT_BLADEN = (BLAD["herkomst"], BLAD["param"], BLAD["verpl"], BLAD["pref"])
 
 PARAM_LABELS = dict(
@@ -121,7 +120,7 @@ def solver(tijdslimiet=None, gap=None, threads=None):
 
 
 def tijd_kort(t):
-    """Tijdslimiet voor de extra ILP's (E8-E10): None blijft None (geen limiet), anders hoogstens 30 s."""
+    """Tijdslimiet voor de extra ILP's (E8-E9): None blijft None (geen limiet), anders hoogstens 30 s."""
     return None if not t else min(t, 30)
 
 
@@ -199,16 +198,13 @@ def lees_inputs():
     I["t1_min_cyclisch"] = math.ceil(round(I["t1_min_rooster"] * (1 + I["buffer"]), 9))
     I["factor_6u"] = I["betaalde_uren"][1] / I["betaalde_uren"][0]
     r = zoek_rij(ws, "Department", exact=True)
-    I["min"], I["cyc"], I["vraag_c"], I["vraag_gem"] = {}, {}, {}, {}
+    I["min"], I["cyc"], I["vraag_c"] = {}, {}, {}
     for i in range(4):
         d = ws.cell(r + 1 + i, 1).value
         I["min"][d] = [getal(ws.cell(r + 1 + i, k).value) for k in (2, 3, 4)]
         v = [getal(ws.cell(r + 1 + i, k).value) for k in (8, 9, 10)]
         if all(x is not None for x in v):
             I["vraag_c"][d] = v
-        g = [getal(ws.cell(r + 1 + i, k).value) for k in (11, 12, 13)]
-        if all(x is not None for x in g):
-            I["vraag_gem"][d] = g
     r = zoek_rij(ws, "Nurse type", exact=True)
     I["loon"] = {}
     for i in range(6):
@@ -276,10 +272,8 @@ def cyclische_eis(I, d, buffer):
     return [math.ceil(round(m * (1 + buffer), 9)) for m in basis]
 
 
-def vraag_scenario(I, d, f, bron="sl"):
+def vraag_scenario(I, d, f):
     """Minimum per dienst voor een scenario van E8."""
-    if bron == "gem":
-        return [math.ceil(round(x * f, 9)) for x in I["vraag_gem"][d]]
     if I["eenmaal_afronden"] and d in I["vraag_c"]:
         return [math.ceil(round(x * f, 9)) for x in I["vraag_c"][d]]
     if abs(f - 1.25) < 1e-9:
@@ -595,9 +589,8 @@ def ilp_toewijzing(I, d, lijnen):
 class Rooster:
     """Alle gegevens + de doelfunctie van het maandrooster van één departement."""
 
-    def __init__(self, I, d, verpl, gewichten=None, min_bezetting=None, buffer_rooster=None, verlof_hard=True):
+    def __init__(self, I, d, verpl, gewichten=None, min_bezetting=None, buffer_rooster=None):
         self.I, self.d, self.v = I, d, verpl
-        self.verlof_hard = verlof_hard
         self.N, self.H = len(verpl), int(I["horizon_dagen"])
         self.W = dict(I["gewichten"])
         self.W.update(gewichten or {})
@@ -633,9 +626,8 @@ class Rooster:
         for i, n in enumerate(verpl):
             for dag in range(self.H):
                 for s in SHIFTS:
-                    weigerbaar = (not verlof_hard) and n["verlof"][dag]
-                    if (n["verlof"][dag] and verlof_hard) or not n["kan"][s] or (n["geen_weekend"] and dag % 7 in WEEKEND) \
-                            or (n["pref"][dag, s] >= 100 and not weigerbaar):
+                    if n["verlof"][dag] or not n["kan"][s] or (n["geen_weekend"] and dag % 7 in WEEKEND) \
+                            or n["pref"][dag, s] >= 100:
                         self.mag[i, dag, s] = False
         self.cyc0 = np.full((self.N, self.H), F, dtype=int)
         for i, n in enumerate(verpl):
@@ -767,17 +759,12 @@ class Rooster:
                   + W["W_overbezetting"] * over + W["W_cyclisch"] * afst["afw_cyclisch"] + W["W_eerlijkheid"] * eerl)
         diensten_tekort = int(((cnt < mn) | (c1 < self.t1min)).sum())
         n_g = max(1, int(g.sum()))
-        geweigerd = (R != F) & self.verlof
-        n_verlof = int(self.verlof[g].sum())
         e = dict(totaal=float(totaal), tekort=tekort, tekort_t1=tekort_t1, diensten_met_tekort=diensten_tekort,
                  overbezetting=over, boven_min=boven_min, bezettingsgraad=bez_graad, voorkeur=pref,
                  gem_voorkeur_per_dag=pref / (n_g * self.H), vt=vt, vt_per_dag=vt / (n_g * self.H),
                  eerlijkheid=eerl, max_afw_uren=float((np.abs(uren - self.doel_uren) * g).max()) if self.N else 0.0,
                  diensten=int((R[g] != F).sum()), gebruikt=g,
                  pct_gedekt=1 - diensten_tekort / (3 * self.H),
-                 verlof_dagen=n_verlof, verlof_geweigerd=int(geweigerd[g].sum()),
-                 verlof_toegekend=1 - int(geweigerd[g].sum()) / max(1, n_verlof),
-                 voorkeur_excl_verlof=float(av[g][~geweigerd[g]].sum()),
                  sterke_aversie=int(((av >= 7) & (av < 100) & (R != F))[g].sum()))
         e.update(afst)
         e.update(k)
@@ -1380,9 +1367,6 @@ METHODEN = ["Cyclic roster D (leave applied)", "Vertical (current manual method)
             "Simulated annealing", "Exact ILP", "Automatic, without new hires"]
 
 
-BUFFERS = [0.0, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
-
-
 def basis_uurloon(I, n):
     """Basisuurloon van een verpleegkundige type 1 of 2, uit het bestaande loonmodel."""
     return I["loon"][(n["type"], 0)][0] / I["betaalde_uren"][0]
@@ -1409,68 +1393,6 @@ def pool_kost(I, pool):
     H = int(I["horizon_dagen"])
     return float(sum(n["rate"] * I["uren_per_fte_week"] * H / 7 * I["loon"][(n["type"], 0)][0] / I["betaalde_uren"][0]
                      for n in pool))
-
-
-def buffersweep(I, basis_res, ilp_tijd, gap):
-    """Is de 25%-buffer van case D nodig?"""
-    uit, t0 = [], time.time()
-    for b in BUFFERS:
-        I2 = dict(I)
-        I2["waarschuwingen"] = []
-        I2["buffer"] = b
-        I2["t1_min_cyclisch"] = math.ceil(round(I["t1_min_rooster"] * (1 + b), 9))
-        I2["cyc"] = {d: cyclische_eis(I, d, b) for d in DEPTS}
-        is_basis = abs(b - I["buffer"]) < 1e-9
-        if is_basis:
-            lijnen = {d: basis_res["D"][d] for d in DEPTS}
-            toew, info = basis_res["toew"], basis_res["pool_info"]
-        else:
-            lijnen = {d: case_d_lijnen(I2, d) for d in DEPTS}
-            toew, info = giano_alle(I2, {d: lijnen[d]["lijnen"] for d in DEPTS})
-        pool = [n for d in DEPTS for n in toew[d]["pool"]]
-        for hard in (True, False):
-            rij = dict(buffer=b, verlof_hard=hard, eis={d: I2["cyc"][d] for d in DEPTS}, t1_cyc=I2["t1_min_cyclisch"],
-                       pool=len(pool), kost_pool=pool_kost(I, pool),
-                       herorient_kost=sum(toew[d]["herorient_kost"] for d in DEPTS), dept={})
-            for d in DEPTS:
-                actief = toew[d]["actief"]
-                ro = Rooster(I2, d, actief, verlof_hard=hard)
-                ilp_basis = basis_res["rooster"].get(d, {}).get("uit", {}).get(METHODEN[4])
-                if is_basis and hard and ilp_basis is not None:
-                    R, status, tt = ilp_basis[0], ilp_basis[2], ilp_basis[1]
-                else:
-                    try:
-                        R, status, tt, _, _ = ro.ilp(tijd_kort(ilp_tijd), gap=max(gap, 0.01))
-                    except Exception as fout:
-                        print(f"  ! buffer {b:.0%} {d}: ILP failed ({fout}), heuristic used")
-                        R, _ = ro.automatisch(ro.verticaal())
-                        status, tt = "heuristic", 0.0
-                e = ro.evalueer(R)
-                nieuw = [n for n in actief if n["nieuw"]]
-                rij["dept"][d] = dict(lijnen=lijnen[d]["n"], mensen=len(actief), aanw_n=len(nieuw),
-                                      aanw_fte=sum(n["rate"] for n in nieuw), in_=len(toew[d]["in_"]),
-                                      uit=len(toew[d]["uit"]), status=status, rekentijd=tt, **{
-                    k: e[k] for k in ("kost", "tekort", "tekort_t1", "diensten_met_tekort", "pct_gedekt", "boven_min",
-                                      "uren_onbenut", "kost_onbenut", "voorkeur_excl_verlof", "sterke_aversie",
-                                      "verlof_dagen", "verlof_geweigerd", "verlof_toegekend", "eerlijkheid", "afstand_pct",
-                                      "totaal")})
-            ds = rij["dept"].values()
-            rij.update(lijnen=sum(x["lijnen"] for x in ds), mensen=sum(x["mensen"] for x in ds) + len(pool),
-                       aanw_n=sum(x["aanw_n"] for x in ds), aanw_fte=sum(x["aanw_fte"] for x in ds),
-                       kost=sum(x["kost"] for x in ds) + rij["kost_pool"],
-                       tekort=sum(x["tekort"] + x["tekort_t1"] for x in ds),
-                       pct_gedekt=sum(x["pct_gedekt"] for x in ds) / len(DEPTS),
-                       uren_onbenut=sum(x["uren_onbenut"] for x in ds),
-                       kost_onbenut=sum(x["kost_onbenut"] for x in ds) + rij["kost_pool"],
-                       sterke_aversie=sum(x["sterke_aversie"] for x in ds),
-                       verlof_toegekend=1 - sum(x["verlof_geweigerd"] for x in ds) / max(1, sum(x["verlof_dagen"] for x in ds)),
-                       verlof_geweigerd=sum(x["verlof_geweigerd"] for x in ds))
-            uit.append(rij)
-            print(f"  buffer {100 * b:3.0f}% leave {'always granted' if hard else 'may be refused'}: lines {rij['lijnen']:3d} "
-                  f"nurses {rij['mensen']:3d} hires {rij['aanw_fte']:5.2f} FTE pool {rij['pool']:2d} | cost/year "
-                  f"{rij['kost'] * 13:10,.0f} | covered {100 * rij['pct_gedekt']:5.1f}% shortage {rij['tekort']:3d} | unused "
-                  f"{rij['uren_onbenut']:6,.0f} h | leave granted {100 * rij['verlof_toegekend']:5.1f}%")
-    return dict(rijen=uit, rekentijd=time.time() - t0)
 
 
 DREMPELS = [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 50]
@@ -1509,7 +1431,7 @@ def gevoeligheid_giano(I, lijnen):
 
 
 def gevoeligheid_herorientatie(I, lijnen):
-    """E10-sensitiviteit voor de eenmalige heroriënteringskost."""
+    """E9-sensitiviteit voor de eenmalige heroriënteringskost."""
     toew, info = giano_alle(dict(I, waarschuwingen=[]), lijnen)
     verhuisd = [n for d in DEPTS for n in toew[d]["in_"]]
     pool_maand_kost = pool_kost(I, verhuisd)
@@ -1742,16 +1664,9 @@ def los_op():
               f"aversion {e_eigen['voorkeur']:6.0f} dist. {100 * e_eigen['afstand_pct']:4.1f}% fairness {e_eigen['eerlijkheid']:6.1f}")
 
     print("\n=== E8 demand sensitivity (ILP, fixed staffing) ===")
-    scen = [("Demand at service level -10%", 0.9, 0.0, "sl"), ("Base case: demand at service level", 1.0, 0.0, "sl"),
-            ("Demand at service level +10%", 1.1, 0.0, "sl"), ("Demand at service level +20%", 1.2, 0.0, "sl"),
-            ("Demand at service level +25%", 1.25, 0.0, "sl"),
-            ("Average demand", 1.0, 0.0, "gem"), ("Average demand +10%", 1.1, 0.0, "gem"),
-            ("Average demand +20%", 1.2, 0.0, "gem"),
-            ("5% extra absence", 1.0, 0.05, "sl")]
-    if not I["vraag_gem"]:
-        print("  ! average demand is missing: 'average demand' scenarios skipped")
-        scen = [x for x in scen if x[3] != "gem"]
-    for naam, f, ziek, bron in scen:
+    scen = [("Demand -10%", 0.9, 0.0), ("Base case", 1.0, 0.0), ("Demand +10%", 1.1, 0.0),
+            ("Demand +20%", 1.2, 0.0), ("Demand +25%", 1.25, 0.0), ("5% extra absence", 1.0, 0.05)]
+    for naam, f, ziek in scen:
         for d in DEPTS:
             actief = res["toew"][d]["actief"]
             if ziek:
@@ -1763,7 +1678,7 @@ def los_op():
                         if not v[dg] and rnd.random() < ziek:
                             v[dg] = True
                     n["verlof"] = v
-            minb = vraag_scenario(I, d, f, bron)
+            minb = vraag_scenario(I, d, f)
             ro = Rooster(I, d, actief, min_bezetting=minb)
             try:
                 R, status, tt, _, _ = ro.ilp(tijd_kort(ilp_tijd), gap=max(gap, 0.01))
@@ -1772,20 +1687,14 @@ def los_op():
                 R, _ = ro.automatisch(ro.verticaal())
                 status, tt = "heuristic", 0
             e = ro.evalueer(R)
-            res["vraag"].append(dict(scenario=naam, factor=f, ziek=ziek, bron=bron, dept=d, minr=minb, status=status, rekentijd=tt, **{
+            res["vraag"].append(dict(scenario=naam, factor=f, ziek=ziek, dept=d, minr=minb, status=status, rekentijd=tt, **{
                 k: e[k] for k in ("tekort", "tekort_t1", "diensten_met_tekort", "boven_min", "bezettingsgraad", "uren_onbenut",
                                   "kost_onbenut", "kost", "vt_per_dag", "gem_voorkeur_per_dag", "eerlijkheid", "afstand_pct",
                                   "uren_over")}))
             print(f"  {naam:36s} {d}: min {minb} shortage {e['tekort'] + e['tekort_t1']:3d} above min {e['boven_min']:4d} "
                   f"unused {e['uren_onbenut']:6.0f} h  cost {e['kost']:8.0f}  ({tt:4.1f}s)")
 
-    res["buffersweep"] = None
-    if not GEEN_BUFFERSWEEP:
-        print("\n=== E9 buffer sweep (case D lines with 0-50% buffer) + leave may be refused (ILP) ===")
-        res["buffersweep"] = buffersweep(I, res, ilp_tijd, gap)
-        print(f"  done in {res['buffersweep']['rekentijd']:.0f} s")
-
-    print("\n=== E10 sensitivity: Giano threshold and wishes, minimum type 1 ===")
+    print("\n=== E9 sensitivity: Giano threshold and wishes, minimum type 1 ===")
     res["gevoelig_giano"] = gevoeligheid_giano(I, {d: res["D"][d]["lijnen"] for d in DEPTS})
     for k in ("drempel", "wensen"):
         for m in res["gevoelig_giano"][k]:

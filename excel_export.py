@@ -192,8 +192,7 @@ def schrijf_excel(res, pad):
         [BLAD["e5"], "Comparison of the scheduling methods and other weight sets"],
         [BLAD["e7"], "Trade-off between cost, patient and nurse satisfaction"],
         [BLAD["e8"], "Shortages when demand or absence changes"],
-        [BLAD["e9"], "Buffer of 0-50% and leave always granted or refusable"],
-        [BLAD["e10"], "Sensitivity of our own choices"],
+        [BLAD["e9"], "Sensitivity of our own choices"],
     ]
     r0 = r
     tabel(ws, r, ["Sheet", "Contents"], stappen)
@@ -417,13 +416,11 @@ def schrijf_excel(res, pad):
     if res.get("sweep"):
         schrijf_sweep(wb, res)
     schrijf_vraag(wb, res)
-    if res.get("buffersweep"):
-        schrijf_buffer(wb, res)
     if res.get("gevoelig_giano"):
         schrijf_gevoelig(wb, res)
 
     volgorde = [BLAD[k] for k in ("overzicht", "keuzes", "herkomst", "param", "verpl", "pref", "e0", "e12", "e3", "e4",
-                                  "e5", "e7", "e8", "e9", "e10")]
+                                  "e5", "e7", "e8", "e9")]
     wb._sheets = [wb[n] for n in volgorde if n in wb.sheetnames] + [wb[n] for n in wb.sheetnames if n not in volgorde]
     wb.active = 0
     for ws in wb.worksheets:
@@ -557,7 +554,7 @@ def schrijf_sweep(wb, res):
 
 def schrijf_vraag(wb, res):
     ws = wb.create_sheet(BLAD["e8"])
-    breedtes(ws, [32, 14, 11, 10, 13, 10, 11, 11, 10, 10, 13, 14, 10, 10, 11])
+    breedtes(ws, [22, 12, 12, 13, 13, 10, 11, 11, 10, 10, 13, 14, 10, 10])
     r = blad_kop(ws, "E8 - Sensitivity to demand",
                  "Staffing stays fixed; only demand or absence changes. Every scenario is a new exact roster.")
     per = {}
@@ -572,15 +569,15 @@ def schrijf_vraag(wb, res):
         rr = r0 + 1 + i
         ws.cell(rr, 6, f"=SUM(B{rr}:E{rr})").font = VET
     r = kopje(ws, r, "Details per scenario and department")
-    rows = [[v["scenario"], "Average" if v.get("bron") == "gem" else "Service level", v["dept"], v["factor"],
+    rows = [[v["scenario"], v["dept"], v["factor"],
              "/".join(map(str, v["minr"])), v["tekort"] + v["tekort_t1"], v["diensten_met_tekort"], v["boven_min"],
              v["bezettingsgraad"], v["uren_onbenut"], v["kost_onbenut"], v["kost"] * 13, v["gem_voorkeur_per_dag"],
              v["eerlijkheid"], v["afstand_pct"]] for v in res["vraag"]]
-    tabel(ws, r, ["Scenario", "Demand basis", "Department", "Demand factor", "Minimum (E/L/N)", "Shortage",
+    tabel(ws, r, ["Scenario", "Department", "Demand factor", "Minimum (E/L/N)", "Shortage",
                   "Shifts with shortage", "Nurses above minimum", "Coverage ratio", "Unused hours",
                   "Cost of unused hours (4 weeks)", "Personnel cost per year", "Average aversion", "Fairness",
                   "Distance to cyclic roster"], rows,
-          fmt=[None, None, None, PCT0, None, "0", "0", "0", PCT, NUM, EUR, EUR, DEC2, DEC, PCT])
+          fmt=[None, None, PCT0, None, "0", "0", "0", PCT, NUM, EUR, EUR, DEC2, DEC, PCT])
 
 
 def maak_grafieken(res, map_):
@@ -635,7 +632,7 @@ def maak_grafieken(res, map_):
     fig.savefig(p)
     plt.close(fig)
     gemaakt.append(p)
-    sc = [v for v in res["vraag"] if v["ziek"] == 0 and v.get("bron", "sl") == "sl"]
+    sc = [v for v in res["vraag"] if v["ziek"] == 0]
     if sc:
         fig, ax = plt.subplots(figsize=(7, 4.5), dpi=150)
         for d, kl in zip(DEPTS, ("#257de0", "#f47230", "#00b894", "#6a4ce2")):
@@ -650,98 +647,15 @@ def maak_grafieken(res, map_):
         fig.savefig(p)
         plt.close(fig)
         gemaakt.append(p)
-    bs = res.get("buffersweep")
-    if bs:
-        fig, ax = plt.subplots(figsize=(7, 4.5), dpi=150)
-        for hard, kl, lab in ((True, "#257de0", "Leave always granted"), (False, "#f47230", "Leave may be refused (penalty 100)")):
-            pts = [(100 * x["pct_gedekt"], x["kost"] * 13 / 1e6, x["buffer"]) for x in bs["rijen"] if x["verlof_hard"] == hard]
-            ax.plot([p[0] for p in pts], [p[1] for p in pts], marker="o", ms=8, lw=2, c=kl, label=lab,
-                    markeredgecolor="white", markeredgewidth=1.5)
-            if hard:
-                for xx, yy, b in pts:
-                    ax.annotate(f"{100 * b:.0f}%", (xx, yy), textcoords="offset points", xytext=(-6, 8), ha="right",
-                                fontsize=8, color="#666666")
-        ax.set_xlabel("Shifts fully covered (%)")
-        ax.set_ylabel("Personnel cost incl. float pool (M EUR / year)")
-        ax.set_title("Buffer of case D (0-50%): cost against coverage, whole hospital", loc="left", fontsize=11)
-        ax.legend(frameon=False, loc="upper left")
-        fig.tight_layout()
-        p = os.path.join(map_, "E9_buffer_cost_vs_coverage.png")
-        fig.savefig(p)
-        plt.close(fig)
-        gemaakt.append(p)
     print(f"  {len(gemaakt)} PNG charts in {map_}")
     return gemaakt
 
 
-def _buf_label(b):
-    return f"{100 * b:.0f}%"
-
-
-def buffer_marginaal(rijen):
-    h = [r for r in rijen if r["verlof_hard"]]
-    out = []
-    for a, b in zip(h, h[1:]):
-        dk = (b["kost"] - a["kost"]) * 13
-        dpp = 100 * (b["pct_gedekt"] - a["pct_gedekt"])
-        dt = a["tekort"] - b["tekort"]
-        out.append(dict(van=a["buffer"], naar=b["buffer"], extra_kost=dk, extra_pp=dpp, minder_tekort=dt,
-                        kost_per_pp=dk / dpp if dpp > 1e-9 else None,
-                        kost_per_tekort=dk / (dt * 13) if dt > 0 else None,
-                        extra_onbenut=b["uren_onbenut"] - a["uren_onbenut"]))
-    return out
-
-
-def schrijf_buffer(wb, res):
-    I = res["I"]
-    rij = res["buffersweep"]["rijen"]
-    budget = sum(I["budget"].get(d) or 0 for d in DEPTS)
-    ws = wb.create_sheet(BLAD["e9"])
-    breedtes(ws, [10, 15, 24, 8, 10, 10, 10, 8, 14, 14, 14, 10, 11, 10, 11, 14, 12, 10, 11])
-    r = blad_kop(ws, "E9 - Buffer and leave",
-                 "For each buffer of case D: new lines, assignment and exact roster; leave is always granted or may be "
-                 "refused at a penalty of 100.")
-    leave = lambda x: "Always granted" if x["verlof_hard"] else "May be refused"
-    r = kopje(ws, r, "Whole hospital (cost includes the floating pool; reorientation cost is one-off)")
-    rows = [[_buf_label(x["buffer"]), leave(x), "  ".join(f"{d} {'/'.join(map(str, x['eis'][d]))}" for d in DEPTS),
-             x["lijnen"], x["mensen"], x["aanw_n"], x["aanw_fte"], x["pool"], x["kost"] * 13,
-             x["herorient_kost"], x["kost"] * 13 + x["herorient_kost"], x["kost"] * 13 / budget if budget else None, x["pct_gedekt"], x["tekort"], x["uren_onbenut"],
-             x["kost_onbenut"] * 13, x["sterke_aversie"], x["verlof_toegekend"], x["verlof_geweigerd"]] for x in rij]
-    r = tabel(ws, r, ["Buffer", "Leave", "Cyclic requirement (E/L/N)", "Lines", "Nurses (incl. pool)", "New hires",
-                      "New hires (FTE)", "Floating pool", "Personnel cost per year", "Reorientation cost (one-off)",
-                      "Cost in year 1 incl. reorientation", "Share of budget",
-                      "Shifts fully covered", "Shortage (4 weeks)", "Unused hours (4 weeks)",
-                      "Cost of unused hours and pool per year", "Shifts with strong aversion", "Leave granted",
-                      "Leave days refused"], rows,
-              fmt=[None, None, None, "0", "0", "0", DEC2, "0", EUR, EUR, EUR, PCT, PCT, "0", NUM, EUR, "0", PCT, "0"])
-    r = kopje(ws, r, "Extra cost per buffer step (leave always granted)")
-    rows = [[f"{_buf_label(x['van'])} to {_buf_label(x['naar'])}", x["extra_kost"], x["extra_pp"] / 100, x["minder_tekort"],
-             x["kost_per_pp"], x["kost_per_tekort"], x["extra_onbenut"]] for x in buffer_marginaal(rij)]
-    r = tabel(ws, r, ["Step", "Extra cost per year", "Extra shifts fully covered", "Fewer shortages (4 weeks)",
-                      "Cost per percentage point", "Cost per avoided shortage", "Extra unused hours (4 weeks)"], rows,
-              fmt=[None, EUR, PCT, "0", EUR, EUR, NUM])
-    r = kopje(ws, r, "Per department")
-    rows = []
-    for x in rij:
-        for d in DEPTS:
-            v = x["dept"][d]
-            rows.append([_buf_label(x["buffer"]), leave(x), d, "/".join(map(str, x["eis"][d])), v["lijnen"], v["mensen"],
-                         v["aanw_fte"], v["in_"], v["uit"], v["kost"] * 13,
-                         v["kost"] * 13 / I["budget"][d] if I["budget"].get(d) else None, v["pct_gedekt"],
-                         v["tekort"] + v["tekort_t1"], v["uren_onbenut"], v["sterke_aversie"], v["verlof_toegekend"],
-                         v["verlof_geweigerd"]])
-    tabel(ws, r, ["Buffer", "Leave", "Department", "Cyclic requirement (E/L/N)", "Lines", "Nurses", "New hires (FTE)",
-                  "Transferred in", "Transferred out", "Personnel cost per year", "Share of budget", "Shifts fully covered",
-                  "Shortage (4 weeks)", "Unused hours (4 weeks)", "Shifts with strong aversion", "Leave granted",
-                  "Leave days refused"], rows,
-          fmt=[None, None, None, None, "0", "0", DEC2, "0", "0", EUR, PCT, PCT, "0", NUM, "0", PCT, "0"])
-
-
 def schrijf_gevoelig(wb, res):
     g = res["gevoelig_giano"]
-    ws = wb.create_sheet(BLAD["e10"])
+    ws = wb.create_sheet(BLAD["e9"])
     breedtes(ws, [22, 12, 12, 10, 10, 11, 13, 12, 12, 14, 10])
-    r = blad_kop(ws, "E10 - Sensitivity of our own choices",
+    r = blad_kop(ws, "E9 - Sensitivity of our own choices",
                  "One choice changed at a time; everything else as in the base case.")
     kop = ["Nurses placed", "Transferred", "Floating pool", "New hires", "New hires (FTE)", "Sum of preference scores",
            "Broken shift wishes", "Broken day wishes", "Wage cost per year", "Base case"]
@@ -802,13 +716,13 @@ def keuzes(res):
          "Preference of Annabelle and recommendation of memo 2."),
         ("Roster lines", "Part-timers get a full 5-day line; their extra days off are planned in the monthly roster.", "Section 6.4."),
         ("Giano", f"Steps 0-3 of section 6.4: penalty {I['P_kan_niet']:.0f} if a nurse may not work a line, {I['P_geen_voorkeur']:.0f} for another shift than preferred, {I['P_dag']:.0f} per unwanted day; no assignment from {I['drempel']:.0f}.",
-         "The case gives these as examples; E10 shows that the result is stable."),
+         "The case gives these as examples; E9 shows that the result is stable."),
         ("Giano", "Order: type 1 first, then Night, Early, Late; a type 1 nurse may take a type 2 line.",
          "Type 1 nurses are scarce and nights are the hardest to fill."),
         ("Giano", f"A nurse without a line in her own department is first transferred to an open line elsewhere; the floating pool stays below {100 * I['max_floating']:.0f}%.",
          "Feedback: keep floating nurses to a minimum; a transfer saves a new hire."),
         ("Giano", f"A transfer has a one-off reorientation cost = {int(I['herorient_diensten'])} shifts x 8 hours x [(1 - {I['herorient_productiviteit']:.2f}) x base hourly wage + {I['herorient_begeleiding']:.2f} x base hourly wage of type 1]: about 300 EUR for type 2 and 360 EUR for type 1.",
-         "Gnanlet & Gilland (2014), European Journal of Operational Research 238(1): lower productivity when nurses work in another unit. Shown separately in E3 and E9, not in the yearly cost."),
+         "Gnanlet & Gilland (2014), European Journal of Operational Research 238(1): lower productivity when nurses work in another unit. Shown separately in E3, not in the yearly cost."),
         ("Giano", "New hires: employment rate = remaining budget, rounded to 0.25 (at least 0.5); preference 5 for every shift.",
          "Section 6.4: new nurses are 'all equal and indifferent'."),
         ("Monthly roster", "28 days; hard rules: one shift per day, leave, contract rules, at most 6 working days per week and in a row, no Early or Late after a Night.",
@@ -824,11 +738,9 @@ def keuzes(res):
          "Feedback: vary the weights many times and show what a point of satisfaction costs."),
         ("Trade-offs", "Price of a point = slope of the efficient frontier (regression over the Pareto-efficient rosters without shortage).",
          "Only Pareto-efficient rosters are real choices."),
-        ("Scenarios", "E8: demand -10% to +25% at the service level of case C, average demand +0% to +20%, and 5% extra absence.",
+        ("Scenarios", "E8: demand of case C from -10% to +25%, and 5% extra absence.",
          "Feedback: treat demand as fixed first, then show what happens when it changes."),
-        ("Scenarios", "E9: buffer of case D from 0% to 50%, with leave always granted or refusable at a penalty of 100.",
-         "Is 25% buffer enough? That can only be judged after case E."),
-        ("Scenarios", "E10: Giano threshold 1-50, other penalties for wishes and 0-2 type 1 nurses per shift.",
+        ("Scenarios", "E9: Giano threshold 1-50, other penalties for wishes and 0-2 type 1 nurses per shift.",
          "These are our own choices, so we test whether the conclusions depend on them."),
     ]
     return [[i + 1] + list(k) for i, k in enumerate(K)]

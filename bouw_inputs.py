@@ -107,24 +107,6 @@ def main():
     r = kopje(ws, r, "Case C: demand per shift before rounding (peak day)")
     r = tabel(ws, r, ["Department", "Early", "Late", "Night"], [[d] + vraag_c[d] for d in DEPTS], fmt=[None] + [DEC2] * 3)
 
-    ba = openpyxl.load_workbook(os.path.join(BRON, "Buffer_analyse.xlsx"), data_only=True)["Buf_Vraag"]
-    rk = zoek_rij(ba, "Dept")
-    gem, sl = {}, {}
-    DI = {"Early": 0, "Late": 1, "Night": 2}
-    rr = rk + 1
-    while ba.cell(rr, 1).value in DEPTS:
-        d, s_ = ba.cell(rr, 1).value, DI[ba.cell(rr, 4).value]
-        gem.setdefault(d, [0.0] * 3)
-        sl.setdefault(d, [0.0] * 3)
-        gem[d][s_] = max(gem[d][s_], ba.cell(rr, 8).value / 100)
-        sl[d][s_] = max(sl[d][s_], ba.cell(rr, 13).value / 100)
-        rr += 1
-    for d in DEPTS:
-        assert all(abs(a - b) < 1e-6 for a, b in zip(sl[d], vraag_c[d])), f"Buf_Vraag does not match case C ({d})"
-    vraag_gem = gem
-    r = kopje(ws, r, "Average demand per shift (service level 50%, peak day)")
-    r = tabel(ws, r, ["Department", "Early", "Late", "Night"], [[d] + vraag_gem[d] for d in DEPTS], fmt=[None] + [DEC2] * 3)
-
     di = cd["D_Inputs"]
     buffer = di.cell(zoek_rij(di, "Availability buffer"), 2).value
     rr = zoek_rij(di, "Required nurses after buffer")
@@ -138,7 +120,7 @@ def main():
           fmt=[None, "0", "0", "0", EUR, EUR])
 
     ws = wb.create_sheet(BLAD["param"])
-    breedtes(ws, [40, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12])
+    breedtes(ws, [40, 12, 12, 12, 12, 12, 12, 12, 12, 12])
     r = blad_kop(ws, "Parameters", "Values in column B can be changed; run case_e.py again afterwards.")
     r = kopje(ws, r, "Shifts (case C, scenario 6)")
     r_shift = r
@@ -148,11 +130,10 @@ def main():
 
     r = kopje(ws, r, "Nurses per shift")
     r_bez = r
-    rows = [[d] + minbez[d] + [None] * 3 + vraag_c[d] + vraag_gem[d] for d in DEPTS]
+    rows = [[d] + minbez[d] + [None] * 3 + vraag_c[d] for d in DEPTS]
     r = tabel(ws, r, ["Department", "Minimum Early", "Minimum Late", "Minimum Night", "Cyclic roster Early",
-                      "Cyclic roster Late", "Cyclic roster Night", "Demand Early", "Demand Late", "Demand Night",
-                      "Average demand Early", "Average demand Late", "Average demand Night"], rows,
-              fmt=[None, "0", "0", "0", "0", "0", "0"] + [DEC2] * 6)
+                      "Cyclic roster Late", "Cyclic roster Night", "Demand Early", "Demand Late", "Demand Night"], rows,
+              fmt=[None, "0", "0", "0", "0", "0", "0"] + [DEC2] * 3)
 
     par = [
         ("buffer", buffer, "Case D", PCT0),
