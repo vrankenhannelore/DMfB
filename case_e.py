@@ -1,59 +1,7 @@
-# -*- coding: utf-8 -*-
-"""
-case_e.py  -  Case E: Shift Scheduling (tactische fase), M.-Mathilde ziekenhuis
-===============================================================================
+"""Case E (shift scheduling): solves E0-E10 and writes Case_E.xlsx and Case_E_inleverbestand.xlsx.
 
-Volledige oplossing van Case E in Python (i.p.v. de C++-template van de cursus).
-
-Wat lost dit script op?  (zie hoofdstuk 6 van de casefolder)
----------------------------------------------------------------------------
-  E0  Analyse van het HUIDIGE cyclische rooster (tabel 9.17).
-  E1  Het nieuwe cyclische rooster uit case D (beleid S1) opnieuw uitrekenen
-      (twee-staps methode van Pedro) -> anonieme roosterlijnen.
-  E2  Stap 0 van Giano: het FTE-budget opsplitsen per type, roosterlijn en dienst.
-  E3  Stap 1-3 van Giano: verpleegkundigen toewijzen aan roosterlijnen, met een
-      extra stap 2b (overplaatsing tussen departementen) zodat de floating pool
-      klein blijft (max. ~2%, feedback prof). + ILP-benchmark.
-  E4  Het maandrooster (28 dagen), vertrekkend van het cyclische rooster van D:
-        (a) de HUIDIGE manuele 'verticale' methode (sectie 6.2) = benchmark
-        (b) de GEAUTOMATISEERDE methode: verticaal + horizontaal + verticale ruil
-        (c) SIMULATED ANNEALING (meta-heuristiek, start = cyclisch rooster D)
-        (d) een exact ILP-model (HiGHS, tolerance gap) als benchmark
-  E5  Vergelijking van de methoden: strafkost, patiënt- en verpleegkundigen-
-      tevredenheid, realistische personeelskost en AFSTAND TOT HET CYCLISCHE
-      ROOSTER van case D.
-  E6  Gevoeligheid voor enkele gewichtensets (departement A).
-  E7  GEWICHTENSWEEP: veel roosters met andere gewichten voor kost, patiënt-
-      en verpleegkundigentevredenheid -> trade-off-grafieken en de prijs van
-      één tevredenheidspunt.
-  E8  Gevoeligheid voor de VRAAG (geen buffer in het rooster: wat als de vraag
-      of de afwezigheid verandert?).
-  E10 GEVOELIGHEID van eigen keuzes: drempel van Giano (= F + H), strafkosten
-      voor wensen in Giano, minimum type 1 per dienst in het maandrooster.
-  Daarnaast schrijft het script het INLEVERBESTAND van de cursus
-  (Case_E_inleverbestand.xlsx) met onze cyclische roosters, voorkeuren,
-  regels en maandroosters.
-  E9  BUFFERSWEEP: is 25% buffer (case D) nodig? Buffer 0/10/15/20/25% ->
-      nieuwe lijnen, Giano, ILP-maandrooster, kost, onbenutte uren, dekking.
-      Telkens ook het scenario VERLOF WEIGERBAAR (straf 100 per geweigerde
-      verlofdag, tabel 9.18) naast de basisregel 'verlof altijd toegekend'.
-
-Inputs:   Case_E.xlsx, bladen 'In_...' en 'gegeven'  (gemaakt door bouw_inputs.py)
-Outputs:  dezelfde Case_E.xlsx (resultaatbladen) + map 'grafieken' (PNG's)
-
-Benodigd:  pip install numpy openpyxl "pulp==2.9.0" highspy matplotlib
-           (pulp 3+/4+ heeft een andere API; matplotlib is optioneel, enkel voor de PNG's)
-Draaien:   python case_e.py                 (alles, enkele minuten)
-           python case_e.py --snel          (korte versie: kleine sweep, korte limieten)
-           python case_e.py --sweep 1000    (sweep met 1000 roosters, ongeveer een uur)
-           python case_e.py --geen-sweep    (zonder E7)
-           python case_e.py --geen-buffersweep   (zonder E9)
-
-Codering van de opties per dag (overal in de code):
-    0 = E (Early 06-15, 9u, 8 betaalde u)
-    1 = L (Late 15-21, 6u, 6 betaalde u)
-    2 = N (Night 21-06, 9u, 8 betaalde u)
-    3 = F (vrij)
+Run:  python case_e.py [--quick] [--no-sweep] [--no-buffer-sweep] [--sweep N]
+Shift codes in the code: 0 = Early, 1 = Late, 2 = Night, 3 = free.
 """
 import math
 import os
@@ -68,16 +16,16 @@ import pulp
 HIER = os.path.dirname(os.path.abspath(__file__))
 BESTAND = os.path.join(HIER, "Case_E.xlsx")
 GRAFIEKEN = os.path.join(HIER, "grafieken")
-INLEVER_BRON = os.path.join(HIER, "bronbestanden", "Case_E_input_ingevuld.xlsx")   # invulbestand cursus (A-D ingevuld)
+INLEVER_BRON = os.path.join(HIER, "bronbestanden", "Case_E_input_ingevuld.xlsx")
 INLEVER_DOEL = os.path.join(HIER, "Case_E_inleverbestand.xlsx")
 
 DEPTS = ["A", "B", "C", "D"]
-OPT = ["E", "L", "N", "F"]          # index 0..3
-SHIFTS = [0, 1, 2]                  # E, L, N
+OPT = ["E", "L", "N", "F"]
+SHIFTS = [0, 1, 2]
 F = 3
-DAGNAAM = ["ma", "di", "wo", "do", "vr", "za", "zo"]
-WEEKEND = {5, 6}                    # za, zo  (aanname: Day 1 = maandag)
-SEED = 2026                         # vaste seed -> reproduceerbare resultaten
+DAGNAAM = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+WEEKEND = {5, 6}
+SEED = 2026
 
 
 def arg_waarde(naam, standaard=None):
@@ -90,26 +38,67 @@ def arg_waarde(naam, standaard=None):
     return standaard
 
 
-SNEL = "--snel" in sys.argv
-GEEN_SWEEP = "--geen-sweep" in sys.argv
-GEEN_BUFFERSWEEP = "--geen-buffersweep" in sys.argv
+SNEL = "--quick" in sys.argv or "--snel" in sys.argv
+GEEN_SWEEP = "--no-sweep" in sys.argv or "--geen-sweep" in sys.argv
+GEEN_BUFFERSWEEP = "--no-buffer-sweep" in sys.argv or "--geen-buffersweep" in sys.argv
+SWEEP_BESTAND = os.path.join(HIER, "e7_sweep_results.json")
+
+BLAD = dict(overzicht="Overview", keuzes="Assumptions", herkomst="Inputs A-D", param="Parameters", verpl="Nurses",
+            pref="Preferences", e0="E0 Current roster", e12="E1-E2 Lines and budget", e3="E3 Assignment",
+            e4="E4 Rosters", e5="E5-E6 Methods", e7="E7 Trade-offs", e8="E8 Demand", e9="E9 Buffer and leave",
+            e10="E10 Sensitivity")
+INPUT_BLADEN = (BLAD["herkomst"], BLAD["param"], BLAD["verpl"], BLAD["pref"])
+
+PARAM_LABELS = dict(
+    buffer="Availability buffer (case D)",
+    eenmaal_afronden="Round demand only once (1 = yes)",
+    t1_min_rooster="Type 1 nurses per shift, monthly roster",
+    t1_min_cyclisch="Type 1 nurses per shift, cyclic roster",
+    dagen_op="Working days per line",
+    identiek_weekend="Identical weekend rule (1 = yes)",
+    horizon_dagen="Days in the monthly roster",
+    max_werkdagen_week="Max. working days per week",
+    max_opeenvolgend="Max. consecutive working days",
+    uren_per_fte_week="Paid hours per FTE per week",
+    weken_per_jaar="Weeks per year",
+    weekendfactor="Weekend wage factor",
+    factor_6u="Wage factor 6-hour shift",
+    loon_late9u_T1="Wage Late 9-hour shift, type 1",
+    loon_late9u_T2="Wage Late 9-hour shift, type 2",
+    W_tekort="Shortage (per missing nurse)",
+    W_voorkeur="Nurse preferences (per aversion point)",
+    W_overbezetting="Overstaffing (per nurse above minimum)",
+    W_cyclisch="Deviation from cyclic roster (per day)",
+    W_eerlijkheid="Fairness (per 8 hours off target)",
+    P_kan_niet="Penalty: nurse may not work the line",
+    P_geen_voorkeur="Penalty: other shift than preferred",
+    P_dag="Penalty: per unwanted day",
+    drempel="Threshold: no assignment from score",
+    P_substitutie="Penalty: type 1 on a type 2 line",
+    voorkeur_nieuw="Preference score of new hires",
+    buffer_rooster="Buffer in the monthly roster",
+    max_floating="Max. share of nurses in floating pool",
+    overuren_factor="Overtime wage factor",
+    mip_gap="Optimality gap",
+    ilp_tijdslimiet="Time limit per roster (s, 0 = none)",
+    sa_iteraties="Simulated annealing: steps",
+    sa_T0="Simulated annealing: start temperature",
+    sa_Teind="Simulated annealing: end temperature",
+    sweep_runs="Weight sweep: number of rosters",
+    sweep_dept="Weight sweep: department(s)",
+)
+LABEL_PARAM = {v: k for k, v in PARAM_LABELS.items()}
+SHIFT_NAAM = ["Early", "Late", "Night"]
 
 
 class InputFout(Exception):
     """Fout in de inputs die het model niet zelf kan oplossen (duidelijke melding)."""
 
 
-# =============================================================================
-# 0. HULPFUNCTIES
-# =============================================================================
 def solver(tijdslimiet=None, gap=None, threads=None):
-    """Kies een MILP-solver. tijdslimiet None of 0 = GEEN tijdslimiet: de solver
-    stopt pas als de oplossing bewezen binnen de gap ligt (reproduceerbaar). HiGHS (pip install highspy) heeft de voorkeur:
-    snel en gratis. Anders CBC (zit bij de meeste pulp-installaties).
-    gap = relatieve tolerantie (bv. 0.005 = stop zodra de oplossing bewezen
-    binnen 0,5% van het optimum ligt)."""
+    """Kies een MILP-solver."""
     kandidaten = []
-    tijdslimiet = tijdslimiet or None                     # 0 -> geen limiet
+    tijdslimiet = tijdslimiet or None
     try:
         kandidaten.append(pulp.HiGHS(msg=False, timeLimit=tijdslimiet, gapRel=gap, threads=threads))
     except Exception:
@@ -124,7 +113,7 @@ def solver(tijdslimiet=None, gap=None, threads=None):
                 return s
         except Exception:
             pass
-    raise RuntimeError("Geen MILP-solver gevonden: pip install highspy")
+    raise RuntimeError("No MILP solver found: pip install highspy")
 
 
 def tijd_kort(t):
@@ -132,12 +121,12 @@ def tijd_kort(t):
     return None if not t else min(t, 30)
 
 
-def zoek_rij(ws, tekst, kolom=1, vanaf=1):
+def zoek_rij(ws, tekst, kolom=1, vanaf=1, exact=False):
     for r in range(vanaf, ws.max_row + 1):
         v = ws.cell(r, kolom).value
-        if isinstance(v, str) and v.strip().startswith(tekst):
+        if isinstance(v, str) and (v.strip() == tekst if exact else v.strip().startswith(tekst)):
             return r
-    raise InputFout(f"'{tekst}' niet gevonden in blad {ws.title} (kolom {kolom}). Draai eerst bouw_inputs.py.")
+    raise InputFout(f"'{tekst}' not found on sheet '{ws.title}' (column {kolom}). Run bouw_inputs.py first.")
 
 
 def patroon_dagen(p, dagen_op=5):
@@ -160,8 +149,6 @@ def getal(v, standaard=None):
     return standaard
 
 
-# Standaardwaarden: als een parameter ontbreekt of leeg is in Excel, valt het
-# model hierop terug (met een waarschuwing) i.p.v. te crashen.
 STANDAARD = dict(buffer=0.25, eenmaal_afronden=1, t1_min_rooster=1, dagen_op=5, horizon_dagen=28, max_werkdagen_week=6,
                  max_opeenvolgend=6, uren_per_fte_week=40, weken_per_jaar=52, weekendfactor=1.35,
                  loon_late9u_T1=176, loon_late9u_T2=132,
@@ -171,138 +158,120 @@ STANDAARD = dict(buffer=0.25, eenmaal_afronden=1, t1_min_rooster=1, dagen_op=5, 
                  sa_iteraties=2000000, sa_T0=20.0, sa_Teind=0.05, sweep_runs=500)
 
 
-# =============================================================================
-# 1. INPUTS INLEZEN + CONTROLEREN (robuust tegen datafouten)
-# =============================================================================
 def lees_inputs():
     if not os.path.exists(BESTAND):
-        raise InputFout(f"{BESTAND} niet gevonden. Zet case_e.py in dezelfde map als Case_E.xlsx.")
+        raise InputFout(f"{BESTAND} not found. Put case_e.py in the same folder as Case_E.xlsx.")
     try:
         wb = openpyxl.load_workbook(BESTAND, data_only=True)
     except PermissionError:
-        raise InputFout("Case_E.xlsx is geopend in Excel. Sluit het bestand en draai opnieuw.")
-    for blad in ("In_Parameters", "gegeven"):
+        raise InputFout("Case_E.xlsx is open in Excel. Close it and run again.")
+    for blad in (BLAD["param"], BLAD["verpl"], BLAD["pref"]):
         if blad not in wb.sheetnames:
-            raise InputFout(f"Blad '{blad}' ontbreekt in Case_E.xlsx. Draai eerst bouw_inputs.py.")
+            raise InputFout(f"Sheet '{blad}' is missing in Case_E.xlsx. Run bouw_inputs.py first.")
     I = {"waarschuwingen": []}
     waarsch = I["waarschuwingen"]
 
-    # In_Parameters bevat Excel-FORMULES (FTE per lijn, cyclische bezetting, lonen).
-    # openpyxl rekent formules niet uit; daarom lezen we enkel de basisgetallen en
-    # rekenen we de afgeleide waarden hier met EXACT dezelfde formule opnieuw uit.
-    ws = wb["In_Parameters"]
+    ws = wb[BLAD["param"]]
     for rr in range(1, ws.max_row + 1):
-        n, v = ws.cell(rr, 1).value, ws.cell(rr, 2).value
-        if isinstance(n, str) and n.strip() in STANDAARD:
+        label, v = ws.cell(rr, 1).value, ws.cell(rr, 2).value
+        k = LABEL_PARAM.get(label.strip()) if isinstance(label, str) else None
+        if k in STANDAARD:
             g = getal(v)
             if g is not None:
-                I[n.strip()] = g
-        if n == "sweep_dept" and v:
+                I[k] = g
+        if k == "sweep_dept" and v:
             I["sweep_dept"] = [d for d in str(v).upper() if d in DEPTS]
     for k, v in STANDAARD.items():
         if k not in I:
             I[k] = v
-            if k not in ("loon_late9u_T1", "loon_late9u_T2"):       # die staan als formule-bron
-                waarsch.append(f"Parameter '{k}' ontbreekt of is geen getal in In_Parameters: standaardwaarde {v} gebruikt.")
+            if k not in ("loon_late9u_T1", "loon_late9u_T2"):
+                waarsch.append(f"Parameter '{PARAM_LABELS.get(k, k)}' is missing or not a number: default value {v} used.")
     I.setdefault("sweep_dept", ["A"])
-    r = zoek_rij(ws, "Code")
-    I["betaalde_uren"] = [getal(ws.cell(r + 1 + i, 6).value, d) for i, d in enumerate((8, 6, 8))]
-    # = betaalde uren x dagen_op / uren_per_fte_week   (Excel: =F5*$B$23/$B$28)
+    r = zoek_rij(ws, "Shift", exact=True)
+    I["betaalde_uren"] = [getal(ws.cell(r + 1 + i, 5).value, d) for i, d in enumerate((8, 6, 8))]
     I["fte_lijn"] = [u * I["dagen_op"] / I["uren_per_fte_week"] for u in I["betaalde_uren"]]
     I["t1_min_cyclisch"] = math.ceil(round(I["t1_min_rooster"] * (1 + I["buffer"]), 9))
     I["factor_6u"] = I["betaalde_uren"][1] / I["betaalde_uren"][0]
-    r = zoek_rij(ws, "Dept")
+    r = zoek_rij(ws, "Department", exact=True)
     I["min"], I["cyc"], I["vraag_c"], I["vraag_gem"] = {}, {}, {}, {}
     for i in range(4):
         d = ws.cell(r + 1 + i, 1).value
         I["min"][d] = [getal(ws.cell(r + 1 + i, k).value) for k in (2, 3, 4)]
-        # onafgeronde vraag van case C (kolom L-N, naast 'Dept' in kolom K)
-        if ws.cell(r, 11).value == "Dept" and ws.cell(r + 1 + i, 11).value == d:
-            I["vraag_c"][d] = [getal(ws.cell(r + 1 + i, k).value) for k in (12, 13, 14)]
-            g = [getal(ws.cell(r + 1 + i, k).value) for k in (15, 16, 17)]
-            if all(x is not None for x in g):
-                I["vraag_gem"][d] = g                  # gemiddelde vraag (SL 50%), enkel voor E8
-    r = zoek_rij(ws, "Type_dienst")
+        v = [getal(ws.cell(r + 1 + i, k).value) for k in (8, 9, 10)]
+        if all(x is not None for x in v):
+            I["vraag_c"][d] = v
+        g = [getal(ws.cell(r + 1 + i, k).value) for k in (11, 12, 13)]
+        if all(x is not None for x in g):
+            I["vraag_gem"][d] = g
+    r = zoek_rij(ws, "Nurse type", exact=True)
     I["loon"] = {}
     for i in range(6):
-        naam = ws.cell(r + 1 + i, 1).value                    # bv. T1_E
-        t, s = int(naam[1]), OPT.index(naam[3])
-        weekdag = (I[f"loon_late9u_T{t}"] * I["factor_6u"]) if s == 1 else getal(ws.cell(r + 1 + i, 2).value)
+        t, s = int(getal(ws.cell(r + 1 + i, 1).value)), SHIFT_NAAM.index(ws.cell(r + 1 + i, 2).value)
+        weekdag = (I[f"loon_late9u_T{t}"] * I["factor_6u"]) if s == 1 else getal(ws.cell(r + 1 + i, 3).value)
         I["loon"][(t, s)] = (weekdag, None if weekdag is None else weekdag * I["weekendfactor"])
-    r = zoek_rij(ws, "Budget 2026")
-    I["budget"] = {ws.cell(r + 2 + i, 1).value: getal(ws.cell(r + 2 + i, 2).value) for i in range(4)}
+    r = next((rr for rr in range(1, ws.max_row + 1) if ws.cell(rr, 2).value == "Budget 2026 (EUR)"), None)
+    if r is None:
+        raise InputFout(f"Budget table not found on sheet '{ws.title}'. Run bouw_inputs.py first.")
+    I["budget"] = {ws.cell(r + 1 + i, 1).value: getal(ws.cell(r + 1 + i, 2).value) for i in range(4)}
     I["gewichten"] = dict(W_tekort=I["W_tekort"], W_voorkeur=I["W_voorkeur"],
                           W_overbezetting=I["W_overbezetting"], W_cyclisch=I["W_cyclisch"],
                           W_eerlijkheid=I["W_eerlijkheid"])
 
-    # --- verpleegkundigen + voorkeurmatrix per departement -----------------
     H = int(I["horizon_dagen"])
     I["verpl"], I["oud_rooster"], I["oud_eis"] = {}, {}, {}
-    ws = wb["gegeven"]          # links verpleegkundigen (A-M), rechts voorkeuren (vanaf P)
+    ws, wp = wb[BLAD["verpl"]], wb[BLAD["pref"]]
     for d in DEPTS:
-        rd = zoek_rij(ws, f"Departement {d}")
-        r0 = zoek_rij(ws, "ID", vanaf=rd)
+        rd = zoek_rij(ws, f"Department {d}", exact=True)
         lijst = []
-        rr = r0 + 1
+        rr = rd + 2
         while ws.cell(rr, 1).value:
-            c = [ws.cell(rr, k).value for k in range(1, 14)]
+            c = [ws.cell(rr, k).value for k in range(1, 13)]
             try:
-                dv = [DAGNAAM.index(x.strip()) for x in str(c[11] or "").split(",") if x.strip()]
-                dw = [DAGNAAM.index(x.strip()) for x in str(c[12] or "").split(",") if x.strip()]
+                dv = [DAGNAAM.index(x.strip()) for x in str(c[10] or "").split(",") if x.strip()]
+                dw = [DAGNAAM.index(x.strip()) for x in str(c[11] or "").split(",") if x.strip()]
             except ValueError:
-                raise InputFout(f"Verpleegkundige {c[0]} (dept {d}): dagen_vrij/dagen_werk moeten dagen zijn als 'ma,di' "
-                                f"(gevonden: '{c[11]}' / '{c[12]}').")
-            vd = str(c[10]).strip().upper() if c[10] else None
-            if vd and vd not in OPT[:3]:
-                waarsch.append(f"{c[0]}: voorkeur_dienst '{c[10]}' onbekend (E/L/N): genegeerd.")
+                raise InputFout(f"Nurse {c[0]} (department {d}): preferred days must be written like 'Mon, Tue' "
+                                f"(found: '{c[10]}' / '{c[11]}').")
+            vd = str(c[9]).strip().capitalize() if c[9] else None
+            if vd and vd not in SHIFT_NAAM:
+                waarsch.append(f"{c[0]}: preferred shift '{c[9]}' unknown (Early/Late/Night): ignored.")
                 vd = None
             lijst.append(dict(id=str(c[0]).strip(), type=getal(c[1]), rate=getal(c[2]), stip=c[3], oud=str(c[4] or ""),
-                              kan=[bool(c[6]), bool(c[7]), bool(c[8])], geen_weekend=bool(c[9]),
-                              voorkeur_dienst=(OPT.index(vd) if vd else None),
+                              kan=[bool(c[5]), bool(c[6]), bool(c[7])], geen_weekend=bool(c[8]),
+                              voorkeur_dienst=(SHIFT_NAAM.index(vd) if vd else None),
                               dagen_vrij=set(dv), dagen_werk=set(dw), nieuw=False, herkomst=d, dept=d))
             rr += 1
-        r1 = zoek_rij(ws, "Oude cyclische bezettingseis", vanaf=rd)
-        I["oud_eis"][d] = [ws.cell(r1 + 1, k).value for k in range(1, 15)]
-        # voorkeuren: kolommen per dag E,D,L,N,F -> wij houden E,L,N,F (D = 'Day' bestaat niet meer)
-        PK = 16                                                  # voorkeuren vanaf kolom P
+        r1 = zoek_rij(ws, "Current cyclic coverage requirement", vanaf=rd)
+        I["oud_eis"][d] = [ws.cell(r1 + 2, k).value for k in range(1, 15)]
         pref, pref5 = {}, {}
-        rr = zoek_rij(ws, f"Departement {d}", kolom=PK) + 2
-        while ws.cell(rr, PK).value:
-            nid = str(ws.cell(rr, PK).value).strip()
+        rr = zoek_rij(wp, f"Department {d}", exact=True) + 3
+        while wp.cell(rr, 1).value:
+            nid = str(wp.cell(rr, 1).value).strip()
             m = np.zeros((H, 4))
             for dag in range(H):
-                blok = [getal(ws.cell(rr, PK + 1 + dag * 5 + j).value) for j in range(5)]  # E D L N F
-                m[dag] = [blok[0], blok[2], blok[3], blok[4]] if None not in (blok[0], blok[2], blok[3], blok[4]) \
-                    else [np.nan] * 4
+                blok = [getal(wp.cell(rr, 2 + dag * 5 + j).value) for j in range(5)]
+                m[dag] = [blok[0], blok[2], blok[3], blok[4]] if None not in (blok[0], blok[2], blok[3], blok[4])                     else [np.nan] * 4
             pref[nid] = m
-            pref5[nid] = [[getal(ws.cell(rr, PK + 1 + dag * 5 + j).value) for j in range(5)] for dag in range(H)]
+            pref5[nid] = [[getal(wp.cell(rr, 2 + dag * 5 + j).value) for j in range(5)] for dag in range(H)]
             rr += 1
         for n in lijst:
             if n["id"] not in pref:
-                raise InputFout(f"Verpleegkundige {n['id']} (dept {d}) heeft geen rij in de voorkeurmatrix (blad 'gegeven', vanaf kolom P).")
+                raise InputFout(f"Nurse {n['id']} (department {d}) has no row on sheet '{BLAD['pref']}'.")
             n["pref"] = pref[n["id"]]
-            n["pref5"] = pref5[n["id"]]                         # E, D, L, N, F zoals in tabel 9.20 (inleverbestand)
+            n["pref5"] = pref5[n["id"]]
         I["verpl"][d] = lijst
     controleer_inputs(I)
     return I
 
 
 def cyclische_eis(I, d, buffer):
-    """Eis per dienst voor de cyclische roosterlijnen (case D) bij een gegeven buffer.
-    eenmaal_afronden = 1: ROUNDUP(onafgeronde vraag C x (1 + buffer))  -> één keer afronden, op het einde.
-    eenmaal_afronden = 0: ROUNDUP(ROUNDUP(vraag C) x (1 + buffer))     -> zoals ons Excel van case D (dubbel).
-    round(.., 9) vangt zwevendekommafouten op (bv. 4 x 1,25 = 5,000000001 mag geen 6 worden)."""
+    """Eis per dienst voor de cyclische roosterlijnen (case D) bij een gegeven buffer."""
     basis = I["vraag_c"][d] if I["eenmaal_afronden"] and d in I["vraag_c"] else I["min"][d]
     return [math.ceil(round(m * (1 + buffer), 9)) for m in basis]
 
 
 def vraag_scenario(I, d, f, bron="sl"):
-    """Minimum per dienst voor een scenario van E8.
-    bron 'sl' : vraag bij het service level (= vraag van case C) x f
-    bron 'gem': gemiddelde vraag (service level 50%) x f
-    Telkens de ONAFGERONDE vraag (piekdag) x f en dan één keer naar boven afronden (eenmaal_afronden).
-    Met eenmaal_afronden = 0 (of zonder onafgeronde vraag) de oude manier: afgerond minimum x f, naar het
-    dichtste geheel (bij +25% naar boven, = cyclische eis van case D)."""
+    """Minimum per dienst voor een scenario van E8."""
     if bron == "gem":
         return [math.ceil(round(x * f, 9)) for x in I["vraag_gem"][d]]
     if I["eenmaal_afronden"] and d in I["vraag_c"]:
@@ -313,80 +282,74 @@ def vraag_scenario(I, d, f, bron="sl"):
 
 
 def controleer_inputs(I):
-    """Robuustheid (case F): vang datafouten op met een duidelijke boodschap.
-    Herstelbare fouten worden verbeterd + gemeld (waarschuwing), echte fouten
-    stoppen het model met uitleg waar de fout zit."""
+    """Robuustheid (case F): vang datafouten op met een duidelijke boodschap."""
     fouten, w = [], I["waarschuwingen"]
     H = int(I["horizon_dagen"])
     if H % 7 != 0 or H <= 0:
-        fouten.append(f"horizon_dagen = {H}: moet een veelvoud van 7 zijn (de voorkeurmatrix loopt over 28 dagen).")
+        fouten.append(f"Days in the monthly roster = {H}: must be a multiple of 7.")
     for k in ("W_tekort", "W_voorkeur", "W_overbezetting", "W_cyclisch", "W_eerlijkheid"):
         if I[k] < 0:
-            fouten.append(f"Gewicht {k} = {I[k]} is negatief.")
+            fouten.append(f"Weight '{PARAM_LABELS[k]}' = {I[k]} is negative.")
     if not (0 <= I["buffer_rooster"] <= 1):
-        fouten.append(f"buffer_rooster = {I['buffer_rooster']}: verwacht een waarde tussen 0 en 1.")
+        fouten.append(f"Buffer in the monthly roster = {I['buffer_rooster']}: expected a value between 0 and 1.")
     if not (0 <= I["max_floating"] <= 0.2):
-        fouten.append(f"max_floating = {I['max_floating']}: verwacht een aandeel tussen 0 en 0,2.")
+        fouten.append(f"Max. share in floating pool = {I['max_floating']}: expected a share between 0 and 0.2.")
     if not (0 <= I["mip_gap"] < 1):
-        fouten.append(f"mip_gap = {I['mip_gap']}: verwacht een fractie (bv. 0,005 = 0,5%).")
+        fouten.append(f"Optimality gap = {I['mip_gap']}: expected a fraction (e.g. 0.005 = 0.5%).")
     for (t, s), (wk, we) in I["loon"].items():
         if wk is None or wk <= 0:
-            fouten.append(f"Loon type {t} dienst {OPT[s]} ontbreekt of is <= 0 (In_Parameters).")
+            fouten.append(f"Wage type {t}, {SHIFT_NAAM[s]} shift is missing or <= 0.")
     for d in DEPTS:
         if d not in I["min"] or any(m is None or m < 0 for m in I["min"][d]):
-            fouten.append(f"Minimale bezetting van departement {d} ontbreekt of is negatief (In_Parameters).")
+            fouten.append(f"Minimum staffing of department {d} is missing or negative.")
         else:
             I["min"][d] = [int(math.ceil(m)) for m in I["min"][d]]
             v = I["vraag_c"].get(d)
             if I["eenmaal_afronden"] and (v is None or any(x is None for x in v)):
-                w.append(f"Onafgeronde vraag van case C ontbreekt voor departement {d} (In_Parameters K-N): "
-                         "eis D wordt dubbel afgerond zoals in case D. Draai bouw_inputs.py.")
+                w.append(f"Unrounded demand of case C is missing for department {d}: "
+                         "the cyclic requirement is rounded twice, as in case D. Run bouw_inputs.py.")
                 I["vraag_c"].pop(d, None)
             elif v is not None and [int(math.ceil(round(x, 9))) for x in v] != I["min"][d]:
-                fouten.append(f"Departement {d}: onafgeronde vraag C {v} past niet bij het minimum {I['min'][d]} "
-                              "(naar boven afgerond moet dat gelijk zijn).")
+                fouten.append(f"Department {d}: unrounded demand {v} does not match the minimum {I['min'][d]} "
+                              "(rounded up they must be equal).")
             I["cyc"][d] = cyclische_eis(I, d, I["buffer"])
         if not I["budget"].get(d):
-            w.append(f"Budget van departement {d} ontbreekt: de budgettoets wordt overgeslagen.")
+            w.append(f"Budget of department {d} is missing: the budget check is skipped.")
         ids = [n["id"] for n in I["verpl"][d]]
         for x in set(i for i in ids if ids.count(i) > 1):
-            fouten.append(f"ID {x} komt meer dan eens voor in departement {d}.")
+            fouten.append(f"Nurse ID {x} appears more than once in department {d}.")
         for n in I["verpl"][d]:
             if n["type"] not in (1, 2):
-                fouten.append(f"{n['id']}: type = {n['type']} (moet 1 of 2 zijn).")
+                fouten.append(f"{n['id']}: type = {n['type']} (must be 1 or 2).")
             else:
                 n["type"] = int(n["type"])
             if n["rate"] is None or not (0 < n["rate"] <= 1):
-                fouten.append(f"{n['id']}: tewerkstelling = {n['rate']} (moet tussen 0 en 1 liggen, bv. 0,75).")
+                fouten.append(f"{n['id']}: employment rate = {n['rate']} (must be between 0 and 1, e.g. 0.75).")
             if not any(n["kan"]):
-                fouten.append(f"{n['id']}: mag geen enkele dienst doen (kan_E, kan_L en kan_N zijn alle drie leeg).")
+                fouten.append(f"{n['id']}: may not work any shift (Early, Late and Night are all 0).")
             p = n["pref"]
             if np.isnan(p).any():
                 dagen = sorted(set(int(x) + 1 for x in np.where(np.isnan(p))[0]))
-                w.append(f"{n['id']}: lege voorkeurscores op dag {dagen[:5]}...: vervangen door 5 (onverschillig).")
+                w.append(f"{n['id']}: empty preference scores on day {dagen[:5]}...: replaced by 5 (indifferent).")
                 p[np.isnan(p)] = 5
             raar = (p < 0) | ((p > 9) & (p < 100)) | (p > 100)
             if raar.any():
-                w.append(f"{n['id']}: {int(raar.sum())} voorkeurscore(s) buiten 0-9 of 100: begrensd tot 0-9.")
+                w.append(f"{n['id']}: {int(raar.sum())} preference score(s) outside 0-9 or 100: limited to 0-9.")
                 p[raar] = np.clip(p[raar], 0, 9)
-            # 100 = verlof / gevraagde vrije dag: verwacht in alle drie de diensten tegelijk
             v100 = (p[:, :3] >= 100)
             half = v100.any(1) & ~v100.all(1)
             if half.any():
-                w.append(f"{n['id']}: op {int(half.sum())} dag(en) staat 100 bij een deel van de diensten: behandeld als "
-                         "'die dienst niet' (niet als verlof).")
+                w.append(f"{n['id']}: on {int(half.sum())} day(s) only some shifts have 100: treated as "
+                         "'not that shift' (not as leave).")
             n["verlof"] = v100.all(1)
             if n["verlof"].all():
-                w.append(f"{n['id']}: de hele maand verlof.")
+                w.append(f"{n['id']}: on leave the whole month.")
     for x in w:
         print("  ! " + x)
     if fouten:
-        raise InputFout("Het model stopt omdat de inputs fouten bevatten:\n  - " + "\n  - ".join(fouten))
+        raise InputFout("The model stops because the inputs contain errors:\n  - " + "\n  - ".join(fouten))
 
 
-# =============================================================================
-# E0. ANALYSE VAN HET HUIDIGE (OUDE) CYCLISCHE ROOSTER  (tabel 9.17)
-# =============================================================================
 def analyse_oud_rooster(I):
     res = {}
     for d in DEPTS:
@@ -408,16 +371,8 @@ def analyse_oud_rooster(I):
     return res
 
 
-# =============================================================================
-# E1. CYCLISCH ROOSTER UIT CASE D (beleid S1) - twee-staps methode van Pedro
-# =============================================================================
 def case_d_lijnen(I, d):
-    """Herberekent case D (S1) voor departement d.
-    Stap 1: minimaal aantal roosterlijnen zodat elke dienst elke dag de
-            cyclische bezetting haalt.
-    Stap 2: die lijnen goedkoopst verdelen over type 1 en type 2
-            (min. 2 type-1 per dienst per dag, aantal lijnen per dienst <= stap 1).
-    Resultaat: y[(t, p, s)] = aantal lijnen van type t, startdag p, dienst s."""
+    """Herberekent case D (S1) voor departement d."""
     R = I["cyc"][d]
     dop = int(I["dagen_op"])
     pat = {p: patroon_dagen(p, dop) for p in range(7)}
@@ -451,17 +406,12 @@ def case_d_lijnen(I, d):
                 t2=sum(n for (t, _, _), n in Y.items() if t == 2))
 
 
-# =============================================================================
-# E2 + E3. FTE-BUDGET OPSPLITSEN EN VERPLEEGKUNDIGEN TOEWIJZEN (Giano)
-# =============================================================================
 def fte_budget(I, lijnen, d=None):
     """Stap 0: één budgetcomponent per (type, patroon, dienst).
     FTE = aantal lijnen x FTE van een lijn (Early/Night 1,0; Late 0,75)."""
     comps = []
     for (t, p, s), n in sorted(lijnen.items()):
         comps.append(dict(t=t, p=p, s=s, lijnen=n, fte=n * I["fte_lijn"][s], rest=n * I["fte_lijn"][s], dept=d))
-    # Volgorde waarin Giano de componenten vult (onze keuze, zie Keuzes-blad):
-    # eerst type 1 (schaarste), dan Night -> Early -> Late, dan startdag.
     volg_dienst = {2: 0, 0: 1, 1: 2}
     comps.sort(key=lambda c: (c["t"], volg_dienst[c["s"]], c["p"]))
     return comps
@@ -477,11 +427,7 @@ def kan_lijn(n, p, s, dop=5):
 
 
 def voorkeurscore(I, n, p, s):
-    """Preference score van Giano (sectie 6.4, stap 1).
-      + P_kan_niet (10) als de verpleegkundige die dienst/dagen niet mag doen
-      + P_geen_voorkeur (5) als ze uitdrukkelijk een ANDERE dienst verkiest
-      + P_dag (1) per ongewenste werkdag in het patroon
-      + P_dag (1) per gewenste werkdag die NIET in het patroon zit"""
+    """Preference score van Giano (sectie 6.4, stap 1)."""
     dop = int(I["dagen_op"])
     dagen = patroon_dagen(p, dop)
     sc = 0
@@ -508,9 +454,7 @@ EPS = 1e-9
 
 
 def kies(I, kandidaten, c, voorkeur_type=None):
-    """Keuzeregel: (1) liefst iemand wiens tewerkstelling in het resterende
-    budget past (geen overschot), (2) eigen type, (3) laagste score,
-    (4) hoogste tewerkstelling (minder mensen per lijn), (5) ID (deterministisch)."""
+    """Keuzeregel: (1) liefst iemand wiens tewerkstelling in het resterende budget past (geen overschot), (2)..."""
     past = [n for n in kandidaten if n["rate"] <= c["rest"] + EPS]
     pool = past or kandidaten
     return min(pool, key=lambda n: ((n["type"] != voorkeur_type) if voorkeur_type else 0,
@@ -532,7 +476,6 @@ def giano_stap12(I, d, lijnen):
     verpl = [dict(n) for n in I["verpl"][d]]
     for n in verpl:
         n.update(lijn=None, stap=None, score=None, comp=None, dept=d)
-    # ---- Stap 1: toewijzen aan voorkeurslijnen (score < drempel) ----------
     for c in comps:
         while c["rest"] > EPS:
             kand = [n for n in verpl if n["lijn"] is None and n["type"] == c["t"]
@@ -540,9 +483,6 @@ def giano_stap12(I, d, lijnen):
             if not kand:
                 break
             wijs_toe(I, kies(I, kand, c), c, 1)
-    # ---- Stap 2: resterend budget vullen met wie nog vrij is --------------
-    # Nieuw t.o.v. stap 1: een type-1 verpleegkundige mag een type-2-lijn
-    # nemen (zij heeft alle competenties van type 2). Omgekeerd niet.
     for c in comps:
         while c["rest"] > EPS:
             kand = [n for n in verpl if n["lijn"] is None
@@ -555,19 +495,13 @@ def giano_stap12(I, d, lijnen):
 
 
 def giano_alle(I, lijnen_per_dept):
-    """Stap 0-3 van Giano voor alle departementen samen.
-    Stap 2b (NIEUW, feedback prof): wie in zijn eigen departement geen lijn
-    krijgt, wordt eerst definitief OVERGEPLAATST naar een lijn die in een ander
-    departement nog open staat, vóór er extern aangeworven wordt. Zo blijft de
-    floating pool klein (plafond max_floating, ~2%) en dalen de aanwervingen.
-    Stap 3: aanwerven voor wat dan nog open staat."""
+    """Stap 0-3 van Giano voor alle departementen samen."""
     H = int(I["horizon_dagen"])
     alle, comps = [], {}
     for d in DEPTS:
         v, c = giano_stap12(I, d, lijnen_per_dept[d])
         alle += v
         comps[d] = c
-    # ---- Stap 2b: overplaatsing tussen departementen ----------------------
     for d in DEPTS:
         for c in comps[d]:
             while c["rest"] > EPS:
@@ -577,7 +511,6 @@ def giano_alle(I, lijnen_per_dept):
                 if not kand:
                     break
                 wijs_toe(I, kies(I, kand, c, voorkeur_type=c["t"]), c, "2b")
-    # ---- Stap 3: aanwerven ------------------------------------------------
     for d in DEPTS:
         nr = 1
         for c in comps[d]:
@@ -589,7 +522,6 @@ def giano_alle(I, lijnen_per_dept):
                 nr += 1
                 alle.append(n)
                 wijs_toe(I, n, c, 3)
-    # ---- Floating pool (overschot): plafond max_floating -----------------
     eigen_totaal = sum(len(I["verpl"][d]) for d in DEPTS)
     plafond = int(math.floor(I["max_floating"] * eigen_totaal + EPS))
     pool = [n for n in alle if n["lijn"] is None]
@@ -613,9 +545,7 @@ def giano_alle(I, lijnen_per_dept):
 
 
 def ilp_toewijzing(I, d, lijnen):
-    """Benchmark: dezelfde toewijzing (eigen departement) maar exact (ILP).
-    min  som(score)  + P_substitutie per type-1 op type-2-lijn
-         + 100 per aan te werven FTE + 2 per FTE overschot"""
+    """Benchmark: dezelfde toewijzing (eigen departement) maar exact (ILP)."""
     comps = fte_budget(I, lijnen, d)
     verpl = I["verpl"][d]
     m = pulp.LpProblem("toewijzing", pulp.LpMinimize)
@@ -645,34 +575,11 @@ def ilp_toewijzing(I, d, lijnen):
                 pool=len(verpl) - len(gekozen))
 
 
-# =============================================================================
-# E4. HET MAANDROOSTER (28 dagen)
-# =============================================================================
 class Rooster:
-    """Alle gegevens + de doelfunctie van het maandrooster van één departement.
-
-    Harde regels (altijd voldaan):
-      - max. 1 dienst per dag (volgt uit de codering)
-      - verlof / gevraagde vrije dag (score 100) wordt altijd toegekend
-      - contract: 'No early', 'Only late', 'No weekend' worden gerespecteerd
-      - max. 6 werkdagen per kalenderweek en max. 6 OPEENVOLGENDE werkdagen
-        (ook over de weekgrens; de dagen vóór dag 1 volgen het cyclische rooster)
-      - na een nachtdienst geen Early of Late de dag erna (rusttijd)
-      - GEEN OVERUREN: niemand werkt meer betaalde uren dan zijn doeluren
-        (tewerkstelling x 160 u, lager bij vakantie). Groepsbeslissing 01/12/2026.
-    Zachte doelen (strafkosten uit In_Parameters):
-      1 tekort onder het minimum (+ type-1 minimum), 2 voorkeuren,
-      3 overbezetting boven de bovengrens (= het MINIMUM, geen buffer),
-      4 afwijking cyclisch rooster, 5 eerlijkheid (afwijking van de doeluren).
-    Enkel in de gewichtensweep (E7) komen er twee termen bij:
-      W_kost (per EUR personeelskost) en W_pat (beloning per extra verpleegkundige-
-      dienst boven het minimum = patiënttevredenheid)."""
+    """Alle gegevens + de doelfunctie van het maandrooster van één departement."""
 
     def __init__(self, I, d, verpl, gewichten=None, min_bezetting=None, buffer_rooster=None, verlof_hard=True):
         self.I, self.d, self.v = I, d, verpl
-        # verlof_hard=False (scenario E9): een verlofdag mag toch ingepland worden. De score 100 uit
-        # tabel 9.20 blijft staan, dus elke geweigerde verlofdag kost 100 x W_voorkeur = 100 strafpunten
-        # (= 'leave' 100 in tabel 9.18, even zwaar als één ontbrekende verpleegkundige).
         self.verlof_hard = verlof_hard
         self.N, self.H = len(verpl), int(I["horizon_dagen"])
         self.W = dict(I["gewichten"])
@@ -681,34 +588,23 @@ class Rooster:
         self.W.setdefault("W_pat", 0.0)
         self.minr = list(min_bezetting or I["min"][d])
         b = I["buffer_rooster"] if buffer_rooster is None else buffer_rooster
-        # bovengrens: daarboven telt elke verpleegkundige als overbezetting. Zonder aangepaste vraag
-        # (min_bezetting) = de cyclische eis van case D bij buffer b, met dezelfde afronding als E1
-        # (eenmaal_afronden); bij b = 0 is dat gewoon het minimum.
         self.boven = (cyclische_eis(I, d, b) if min_bezetting is None
                       else [math.ceil(round(m * (1 + b), 9)) for m in self.minr])
         self.t1min = int(I["t1_min_rooster"])
         self.maxw = int(I["max_werkdagen_week"])
         self.maxc = int(I.get("max_opeenvolgend") or 6)
-        self.uren = np.array(list(I["betaalde_uren"]) + [0]).astype(int)    # 8, 6, 8, 0
-        self.eenh = (self.uren // 2).astype(int)                            # in blokjes van 2 u
+        self.uren = np.array(list(I["betaalde_uren"]) + [0]).astype(int)
+        self.eenh = (self.uren // 2).astype(int)
         self.type1 = np.array([n["type"] == 1 for n in verpl], dtype=bool)
         self.nieuw = np.array([bool(n["nieuw"]) for n in verpl], dtype=bool)
-        self.pref = np.array([n["pref"] for n in verpl]).reshape(self.N, self.H, 4)  # N x H x 4
+        self.pref = np.array([n["pref"] for n in verpl]).reshape(self.N, self.H, 4)
         self.verlof = np.array([n["verlof"] for n in verpl], dtype=bool).reshape(self.N, self.H)
-        # --- uren en loon ------------------------------------------------------
-        # Contracturen per 4 weken = tewerkstelling x 160 u (betaald, ook bij verlof).
-        # Een '100' in de voorkeurmatrix = gevraagde vrije dag. Een voltijdse heeft
-        # sowieso 8 vrije dagen per 4 weken; pas wanneer iemand MEER vrije dagen
-        # vraagt dan zijn contract hem geeft, is het verschil vakantie en dalen
-        # zijn doeluren. (Vroegere versie: pro rata per verlofdag -> te weinig uren.)
         self.contract_uren = np.array([n["rate"] * I["uren_per_fte_week"] * self.H / 7 for n in verpl])
         self.beschikbaar = self.H - self.verlof.sum(1)
         self.doel_uren = np.minimum(self.contract_uren, I["betaalde_uren"][0] * self.beschikbaar)
         self.vakantie_uren = self.contract_uren - self.doel_uren
-        # basisuurloon = weekloon Early / betaalde uren (T1 20 EUR/u, T2 15 EUR/u)
         self.basis_uur = np.array([I["loon"][(n["type"], 0)][0] / I["betaalde_uren"][0] for n in verpl])
         self.contractloon = self.contract_uren * self.basis_uur
-        # premie = loon van de dienst (tabel 9.16, incl. nacht- en weekendtoeslag) - basisloon van die uren
         self.premie = np.zeros((self.N, self.H, 4))
         for i, n in enumerate(verpl):
             for dag in range(self.H):
@@ -716,7 +612,6 @@ class Rooster:
                 for s in SHIFTS:
                     self.premie[i, dag, s] = I["loon"][(n["type"], s)][we] - self.uren[s] * self.basis_uur[i]
         dop = int(I["dagen_op"])
-        # toegelaten opties per verpleegkundige en dag
         self.mag = np.ones((self.N, self.H, 4), dtype=bool)
         for i, n in enumerate(verpl):
             for dag in range(self.H):
@@ -725,19 +620,14 @@ class Rooster:
                     if (n["verlof"][dag] and verlof_hard) or not n["kan"][s] or (n["geen_weekend"] and dag % 7 in WEEKEND) \
                             or (n["pref"][dag, s] >= 100 and not weigerbaar):
                         self.mag[i, dag, s] = False
-        # cyclisch rooster herhaald over 4 weken (cyc0 = zuiver, cyc = met verlof)
         self.cyc0 = np.full((self.N, self.H), F, dtype=int)
         for i, n in enumerate(verpl):
             p, s = n["lijn"]
             for dag in range(self.H):
                 if dag % 7 in patroon_dagen(p, dop):
                     self.cyc0[i, dag] = s
-        # Op een verlofdag is 'vrij' de cyclische toestand: verlof is geen
-        # afwijking die het rooster kan vermijden, dus niet bestraffen.
         self.cyc = self.cyc0.copy()
         self.cyc[self.verlof] = F
-        # Werkdagen op rij net VOOR dag 1 (= einde van de vorige week volgens het
-        # cyclische rooster). Zo telt de regel 'max. 6 op rij' ook over de start.
         self.hist = np.zeros(self.N, dtype=int)
         for i, n in enumerate(verpl):
             pd_ = patroon_dagen(n["lijn"][0], dop)
@@ -747,17 +637,13 @@ class Rooster:
             self.hist[i] = min(k, self.maxc)
 
     def startrooster(self):
-        """Cyclisch rooster van case D met enkel het verlof, de contractregels en de contracturen
-        toegepast. Een deeltijdse (bv. 0,75) heeft een volledige 5-dagenlijn (sectie 6.4): de diensten
-        boven zijn doeluren worden geschrapt (geen overuren), daar waar de bezetting het hoogst is."""
+        """Cyclisch rooster van case D met enkel het verlof, de contractregels en de contracturen toegepast."""
         R = self.cyc.copy()
         R[~np.take_along_axis(self.mag, R[:, :, None], 2)[:, :, 0]] = F
         return self.schrap_overuren(R)
 
     def schrap_overuren(self, R):
-        """Harde regel 'geen overuren': schrap bij wie te veel uren heeft telkens de dienst met de
-        grootste overbezetting t.o.v. het minimum (gelijke stand: hoogste aversie, dan vroegste dag).
-        Een dienst schrappen breekt nooit een andere harde regel."""
+        """Harde regel 'geen overuren': schrap bij wie te veel uren heeft telkens de dienst met de grootste..."""
         R = R.copy()
         cnt, _ = self.tellingen(R)
         for i in range(self.N):
@@ -788,7 +674,6 @@ class Rooster:
             d += 1
         return links + 1 + rechts <= self.maxc
 
-    # ---------- doelfunctie --------------------------------------------------
     def dekkingskost(self, c, c1, s):
         W = self.W
         return (W["W_tekort"] * max(0, self.minr[s] - c) + W["W_tekort"] * max(0, self.t1min - c1)
@@ -804,13 +689,7 @@ class Rooster:
         return cnt, c1
 
     def kosten(self, R, gebruikt=None):
-        """REALISTISCHE personeelskost over de horizon (4 weken), feedback prof:
-        iedereen op de loonlijst kost geld, ook wie met verlof is of minder
-        ingepland wordt dan zijn contract.
-          contractloon  = contracturen x basisuurloon (incl. betaald verlof)
-          + premies     = nacht/Late/weekend-toeslag van de gewerkte diensten (tabel 9.16)
-          + overuren    = uren boven de doeluren x basisuurloon x overuren_factor
-        Niet gebruikte aanwervingen (gewichtensweep) kosten niets."""
+        """REALISTISCHE personeelskost over de horizon (4 weken), feedback prof: iedereen op de loonlijst kost geld,..."""
         g = np.ones(self.N, dtype=bool) if gebruikt is None else np.asarray(gebruikt, dtype=bool)
         uren = self.uren[R].sum(1)
         premie = np.take_along_axis(np.concatenate([self.premie[:, :, :3], np.zeros((self.N, self.H, 1))], 2),
@@ -830,16 +709,7 @@ class Rooster:
                     aanwervingen_n=int(sum(1 for n, x in zip(self.v, g) if x and n["nieuw"])))
 
     def afstand_cyclisch(self, R, gebruikt=None):
-        """AFSTANDSMAAT t.o.v. het cyclische rooster van case D (feedback prof:
-        'meet hoe ver je rooster van het cyclische rooster afwijkt').
-        Vergelijkt cel per cel (verpleegkundige x dag) met het cyclische rooster;
-        verlofdagen tellen apart (die zijn niet te vermijden).
-          extra_werkdag   : cyclisch vrij, nu een dienst
-          geschrapte_dag  : cyclisch een dienst, nu vrij (geen verlof)
-          andere_dienst   : beide dagen gewerkt, maar een andere dienst
-          afstand_pct     = afwijkende cellen / alle niet-verlofcellen
-          afstand_bezetting = som |bezetting - cyclische bezetting| / som cyclische bezetting
-        Een niet gebruikte aanwerving telt als geschrapte lijn (al haar dagen)."""
+        """AFSTANDSMAAT t.o.v."""
         g = np.ones(self.N, dtype=bool) if gebruikt is None else np.asarray(gebruikt, dtype=bool)
         geen_verlof = ~self.verlof
         cw, rw = self.cyc != F, R != F
@@ -869,7 +739,7 @@ class Rooster:
         boven_min = int(np.maximum(0, cnt - mn).sum())
         av = np.take_along_axis(self.pref, R[:, :, None], 2)[:, :, 0]
         pref = float(av[g].sum())
-        vt = float((5 - av)[g].sum())                       # verpleegkundigentevredenheid (0 = onverschillig)
+        vt = float((5 - av)[g].sum())
         uren = self.uren[R].sum(1)
         eerl = float((np.abs(uren - self.doel_uren) * g).sum() / 8)
         afst = self.afstand_cyclisch(R, g)
@@ -894,12 +764,10 @@ class Rooster:
                  sterke_aversie=int(((av >= 7) & (av < 100) & (R != F))[g].sum()))
         e.update(afst)
         e.update(k)
-        # loonkost van enkel de gewerkte diensten (oude maatstaf, ter vergelijking)
         e["loonkost_diensten"] = float(sum(self.I["loon"][(n["type"], int(R[i, dg]))][1 if dg % 7 in WEEKEND else 0]
                                            for i, n in enumerate(self.v) for dg in range(self.H) if R[i, dg] != F))
         return e
 
-    # ---------- harde regels ------------------------------------------------
     def week_telling(self, R, i, dag):
         w0 = (dag // 7) * 7
         return int((R[i, w0:w0 + 7] != F).sum())
@@ -908,13 +776,13 @@ class Rooster:
         """Mag verpleegkundige i (nu vrij op `dag`) dienst s krijgen?"""
         if not self.mag[i, dag, s]:
             return False
-        if not self.uren_ok(R, i, self.uren[s]):                    # geen overuren
+        if not self.uren_ok(R, i, self.uren[s]):
             return False
         if self.week_telling(R, i, dag) >= self.maxw:
             return False
-        if not self.reeks_ok(R, i, dag):                            # max. 6 op rij
+        if not self.reeks_ok(R, i, dag):
             return False
-        if s in (0, 1) and dag > 0 and R[i, dag - 1] == 2:          # nacht -> geen E/L
+        if s in (0, 1) and dag > 0 and R[i, dag - 1] == 2:
             return False
         if s == 2 and dag < self.H - 1 and R[i, dag + 1] in (0, 1):
             return False
@@ -922,7 +790,7 @@ class Rooster:
 
     def is_haalbaar(self, R):
         for i in range(self.N):
-            if not self.uren_ok(R, i, 0):                           # geen overuren
+            if not self.uren_ok(R, i, 0):
                 return False
             for dag in range(self.H):
                 o = R[i, dag]
@@ -940,23 +808,14 @@ class Rooster:
                     return False
         return True
 
-    # ---------- (a) VERTICALE methode = huidige manuele werkwijze ------------
     def verticaal(self, seed=SEED):
-        """Sectie 6.2, stappen 1-6.
-        1 vertrek van het cyclische rooster
-        2 verlof altijd toekennen (die dag vrij)
-        3 weekendnachten, 4 andere nachten, 5 weekend-dagdiensten (E, L),
-        6 andere dagdiensten: telkens bijsturen.
-          - te veel (boven de bovengrens = het minimum): houd wie de dienst
-            het liefst doet; schrap wie de hoogste aversie heeft
-          - te weinig (onder het minimum of geen type 1): voeg toe wie de
-            hoogste aversie heeft tegen een vrije dag; gelijke stand -> loting."""
+        """Sectie 6.2, stappen 1-6."""
         rnd = random.Random(seed)
-        R = self.startrooster()                                                   # stap 1-2
+        R = self.startrooster()
         dagen = range(self.H)
         we = [dg for dg in dagen if dg % 7 in WEEKEND]
         wk = [dg for dg in dagen if dg % 7 not in WEEKEND]
-        volgorde = [(we, [2]), (wk, [2]), (we, [0, 1]), (wk, [0, 1])]           # stap 3-6
+        volgorde = [(we, [2]), (wk, [2]), (we, [0, 1]), (wk, [0, 1])]
         for dagenlijst, diensten in volgorde:
             for dg in dagenlijst:
                 for s in diensten:
@@ -983,12 +842,8 @@ class Rooster:
                         R[rnd.choice([i for i in kand if self.pref[i, dg, F] == mx]), dg] = s
         return R
 
-    # ---------- (b1) HORIZONTALE fase: per verpleegkundige optimaal ----------
     def beste_rij(self, R, i):
-        """Dynamische programmering over de 28 dagen voor verpleegkundige i,
-        met de roosters van alle anderen vast. Toestand = (gisteren nacht?,
-        werkdagen deze week, werkdagen op rij, gewerkte uren tot nu). EXACT voor
-        één persoon: de horizontale fase kan het rooster nooit slechter maken."""
+        """Dynamische programmering over de 28 dagen voor verpleegkundige i, met de roosters van alle anderen vast."""
         H, W = self.H, self.W
         cnt, c1 = self.tellingen(R)
         is1 = int(self.type1[i])
@@ -1037,7 +892,7 @@ class Rooster:
             ouders.append(par)
         uren_as = np.arange(HU) * 2
         eind = V + W["W_eerlijkheid"] * np.abs(uren_as - self.doel_uren[i]) / 8
-        eind[..., uren_as > self.doel_uren[i] + 1e-9] = np.inf        # geen overuren (harde regel)
+        eind[..., uren_as > self.doel_uren[i] + 1e-9] = np.inf
         p, k, r, h = np.unravel_index(np.argmin(eind), eind.shape)
         beste = float(eind[p, k, r, h])
         rij = np.zeros(H, dtype=int)
@@ -1074,7 +929,6 @@ class Rooster:
                 verbeterd = True
         return verbeterd
 
-    # ---------- (b2) VERTICALE RUIL: diensten wisselen op dezelfde dag -------
     def ruil_ok(self, R, i, dg, o):
         if not self.mag[i, dg, o]:
             return False
@@ -1106,7 +960,7 @@ class Rooster:
                                                 - int(oi != self.cyc[i, dg]) - int(oj != self.cyc[j, dg]))
                     ui = uren[i] - self.uren[oi] + self.uren[oj]
                     uj = uren[j] - self.uren[oj] + self.uren[oi]
-                    if ui > self.doel_uren[i] + 1e-9 or uj > self.doel_uren[j] + 1e-9:   # geen overuren
+                    if ui > self.doel_uren[i] + 1e-9 or uj > self.doel_uren[j] + 1e-9:
                         continue
                     delta += W["W_eerlijkheid"] / 8 * (abs(ui - self.doel_uren[i]) + abs(uj - self.doel_uren[j])
                                                        - abs(uren[i] - self.doel_uren[i]) - abs(uren[j] - self.doel_uren[j]))
@@ -1138,25 +992,9 @@ class Rooster:
                 break
         return R, it + 1
 
-    # ---------- (c) SIMULATED ANNEALING (meta-heuristiek) ---------------------
     def simulated_annealing(self, start=None, iteraties=2000000, T0=20.0, Teind=0.05, seed=SEED,
                             ruil_kans=0.3, koel_elke=10):
-        """Simulated annealing (les meta-heuristieken), vertrekkend van het
-        CYCLISCHE ROOSTER van case D (+ verlof): 'start with the cyclic
-        schedule, then start to optimize'.
-
-        Representatie: matrix verpleegkundige x dag met een optie E/L/N/F.
-        Buurt (neighbourhood), telkens één willekeurige zet:
-          - celwijziging (70%): één verpleegkundige krijgt op één dag een andere
-            optie (bv. Early -> vrij, vrij -> Night)
-          - verticale ruil (30%): twee verpleegkundigen wisselen hun opdracht
-            op dezelfde dag (bezetting blijft gelijk)
-        Een zet die een harde regel breekt wordt niet uitgevoerd, dus elk
-        tussenrooster is haalbaar.
-        Aanvaarding: verbetering altijd; verslechtering delta met kans
-        exp(-delta / T). Temperatuur T daalt elke `koel_elke` (10) stappen met
-        een vaste factor van T0 naar Teind (hete metaal = diversificatie,
-        koud metaal = intensificatie). Het beste rooster ooit wordt bewaard."""
+        """Simulated annealing (les meta-heuristieken), vertrekkend van het CYCLISCHE ROOSTER van case D (+ verlof):..."""
         rnd = random.Random(seed)
         N, H, W = self.N, self.H, self.W
         Wv, Wc, We = W["W_voorkeur"], W["W_cyclisch"], W["W_eerlijkheid"] / 8
@@ -1216,7 +1054,7 @@ class Rooster:
             if it % koel_elke == 0 and it:
                 T *= alpha
             dg = rnd.randrange(H)
-            if rnd.random() < ruil_kans:                     # ---- verticale ruil
+            if rnd.random() < ruil_kans:
                 i, j = rnd.randrange(N), rnd.randrange(N)
                 oi, oj = R[i][dg], R[j][dg]
                 if i == j or oi == oj or not cel_ok(i, dg, oj) or not cel_ok(j, dg, oi):
@@ -1225,7 +1063,7 @@ class Rooster:
                 delta = Wv * (pref[i][dg][oj] + pref[j][dg][oi] - pref[i][dg][oi] - pref[j][dg][oj])
                 delta += Wc * ((oj != ci) + (oi != cj) - (oi != ci) - (oj != cj))
                 du = uren_s[oj] - uren_s[oi]
-                if uren[i] + du > doel[i] + 1e-9 or uren[j] - du > doel[j] + 1e-9:     # geen overuren
+                if uren[i] + du > doel[i] + 1e-9 or uren[j] - du > doel[j] + 1e-9:
                     continue
                 delta += fair(i, du) + fair(j, -du)
                 d1 = is1[i] - is1[j]
@@ -1244,7 +1082,7 @@ class Rooster:
                             c1[dg][oj] += d1
                     huidig += delta
                     aanvaard += 1
-            else:                                            # ---- celwijziging
+            else:
                 i = rnd.randrange(N)
                 oud = R[i][dg]
                 o = rnd.randrange(3)
@@ -1259,7 +1097,7 @@ class Rooster:
                 if o != F:
                     delta += dk(cnt[dg][o] + 1, c1[dg][o] + is1[i], o) - dk(cnt[dg][o], c1[dg][o], o)
                 du = uren_s[o] - uren_s[oud]
-                if uren[i] + du > doel[i] + 1e-9:                                       # geen overuren
+                if uren[i] + du > doel[i] + 1e-9:
                     continue
                 delta += fair(i, du)
                 if delta <= 0 or rnd.random() < math.exp(-delta / T):
@@ -1281,12 +1119,8 @@ class Rooster:
         assert abs(controle - beste_val) < 1e-6 * max(1.0, abs(controle)), "SA: bijgehouden kost klopt niet"
         return B, aanvaard / max(1, iteraties)
 
-    # ---------- (d) EXACT ILP-model (benchmark) ----------------------------
     def ilp(self, tijdslimiet=None, start=None, gap=None, optionele_nieuwe=False, threads=None):
-        """Exact model met dezelfde doelfunctie en regels.
-        optionele_nieuwe=True (gewichtensweep): het model beslist zelf welke
-        aanwervingen van Giano echt nodig zijn (y_i = 1: aanwerven). Een
-        aanwerving kost haar volledige contractloon (W_kost per EUR)."""
+        """Exact model met dezelfde doelfunctie en regels."""
         W, H, N = self.W, self.H, self.N
         Wk, Wp = W.get("W_kost", 0.0), W.get("W_pat", 0.0)
         m = pulp.LpProblem("rooster", pulp.LpMinimize)
@@ -1299,7 +1133,7 @@ class Rooster:
         tek = {(dg, s): pulp.LpVariable(f"t_{dg}_{s}", 0) for dg in range(H) for s in SHIFTS}
         tek1 = {(dg, s): pulp.LpVariable(f"t1_{dg}_{s}", 0) for dg in range(H) for s in SHIFTS}
         ovb = {(dg, s): pulp.LpVariable(f"o_{dg}_{s}", 0) for dg in range(H) for s in SHIFTS}
-        dp = {i: pulp.LpVariable(f"dp_{i}", 0, 0) for i in range(N)}     # overuren = 0 (harde regel)
+        dp = {i: pulp.LpVariable(f"dp_{i}", 0, 0) for i in range(N)}
         dm = {i: pulp.LpVariable(f"dm_{i}", 0) for i in range(N)}
         obj = []
         for i in range(N):
@@ -1340,12 +1174,12 @@ class Rooster:
                 m += t1 + tek1[dg, s] >= self.t1min
                 m += tot - ovb[dg, s] <= self.boven[s]
                 obj.append(W["W_tekort"] * (tek[dg, s] + tek1[dg, s]) + W["W_overbezetting"] * ovb[dg, s])
-                if Wp:                                   # beloning per verpleegkundige boven het minimum
+                if Wp:
                     ext = pulp.LpVariable(f"ext_{dg}_{s}", 0)
                     m += ext <= tot + tek[dg, s] - self.minr[s]
                     obj.append(-Wp * ext)
         m += pulp.lpSum(obj)
-        if start is not None:                      # warme start met een heuristisch rooster
+        if start is not None:
             for (i, dg, s), v in x.items():
                 v.setInitialValue(1 if start[i, dg] == s else 0)
             for i, v in y.items():
@@ -1363,30 +1197,23 @@ class Rooster:
                 R[i, dg] = s_
         gebruikt = np.array([(y[i].value() or 0) > 0.5 if i in y else True for i in range(N)], dtype=bool)
         grens, status = None, pulp.LpStatus[m.status]
-        try:                                   # enkel bij HiGHS beschikbaar
+        try:
             info = m.solverModel.getInfo()
             grens = info.mip_dual_bound
             if str(m.solverModel.getModelStatus()).endswith("kOptimal"):
-                status = "optimaal" if info.mip_gap < 1e-6 else f"binnen gap ({100 * info.mip_gap:.2f}%)"
+                status = "optimal" if info.mip_gap < 1e-6 else f"within gap ({100 * info.mip_gap:.2f}%)"
             else:
-                status = f"tijdslimiet, gap {100 * info.mip_gap:.1f}%"
+                status = f"time limit, gap {100 * info.mip_gap:.1f}%"
         except Exception:
             pass
         return R, status, time.time() - t0, grens, gebruikt
 
 
-# =============================================================================
-# E7. GEWICHTENSWEEP (veel roosters -> trade-off-grafieken)
-# =============================================================================
 SWEEP_BEREIK = dict(W_kost=(0.002, 0.2), W_pat=(0.0, 40.0), W_voorkeur=(0.2, 5.0), W_cyclisch=(0.1, 10.0))
 
 
 def sweep_gewichten(n, seed=SEED):
-    """Trekt n gewichtensets (reproduceerbaar, Latin hypercube-achtig: elke
-    gewichtsas wordt in n gelijke stukken verdeeld en elk stuk komt één keer
-    voor). W_kost, W_voorkeur en W_cyclisch log-uniform (verhoudingen tellen),
-    W_pat uniform. W_tekort (100) en W_eerlijkheid (5) blijven vast; de
-    overbezettingsstraf valt weg omdat de kost nu expliciet in euro meetelt."""
+    """Trekt n gewichtensets (reproduceerbaar, Latin hypercube-achtig: elke gewichtsas wordt in n gelijke stukken..."""
     rnd = random.Random(seed)
     assen = {}
     for k, (lo, hi) in SWEEP_BEREIK.items():
@@ -1399,7 +1226,6 @@ def sweep_gewichten(n, seed=SEED):
         assen[k] = vals
     sets = [dict(W_kost=assen["W_kost"][k], W_pat=assen["W_pat"][k], W_voorkeur=assen["W_voorkeur"][k],
                  W_cyclisch=assen["W_cyclisch"][k], W_overbezetting=0.0) for k in range(n)]
-    # twee ankerpunten: 'zo goedkoop mogelijk' en 'kost speelt geen rol'
     if n >= 10:
         sets[0] = dict(W_kost=SWEEP_BEREIK["W_kost"][1], W_pat=0.0, W_voorkeur=0.2, W_cyclisch=0.1, W_overbezetting=0.0)
         sets[1] = dict(W_kost=0.0, W_pat=SWEEP_BEREIK["W_pat"][1], W_voorkeur=5.0, W_cyclisch=1.0, W_overbezetting=0.0)
@@ -1428,9 +1254,7 @@ def _sweep_een(args):
 
 
 def gewichtensweep(I, d, actief, n, tijd=20, gap=None):
-    """Lost n keer het ILP-rooster op met andere gewichten (en optionele
-    aanwervingen). Gebruikt alle processorkernen (multiprocessing); lukt dat
-    niet (bv. beperkte omgeving), dan gewoon na elkaar."""
+    """Lost n keer het ILP-rooster op met andere gewichten (en optionele aanwervingen)."""
     sets = sweep_gewichten(n)
     taken = list(enumerate(sets))
     gap = I["mip_gap"] if gap is None else gap
@@ -1440,8 +1264,6 @@ def gewichtensweep(I, d, actief, n, tijd=20, gap=None):
     if kernen > 1 and n > 4:
         try:
             import multiprocessing as mp
-            # 'spawn' (zoals op Windows): elke werker start vers. Met 'fork' (Linux-standaard)
-            # erven de werkers de threads van de HiGHS-solver uit het hoofdproces en lopen ze vast.
             with mp.get_context("spawn").Pool(kernen, initializer=_sweep_init, initargs=(I, d, actief, tijd, gap)) as pool:
                 res = []
                 for k, r in enumerate(pool.imap(_sweep_een, taken)):
@@ -1449,7 +1271,7 @@ def gewichtensweep(I, d, actief, n, tijd=20, gap=None):
                     if (k + 1) % max(1, n // 10) == 0:
                         print(f"    sweep {k + 1}/{n} ({time.time() - t0:.0f} s)")
         except Exception as fout:
-            print(f"    (parallel rekenen lukt niet: {fout}; ik reken na elkaar)")
+            print(f"    (parallel run failed: {fout}; running one by one)")
             res = None
     if res is None:
         _sweep_init(I, d, actief, tijd, gap)
@@ -1458,8 +1280,6 @@ def gewichtensweep(I, d, actief, n, tijd=20, gap=None):
             res.append(_sweep_een(tk))
             if (k + 1) % max(1, n // 10) == 0:
                 print(f"    sweep {k + 1}/{n} ({time.time() - t0:.0f} s)")
-    # Pareto-efficiënt: geen ander rooster is goedkoper EN minstens even goed
-    # voor patiënten EN verpleegkundigen (en zonder meer tekorten).
     for a in res:
         a["pareto"] = not any(
             (b["kost"] <= a["kost"] and b["boven_min"] >= a["boven_min"] and b["vt"] >= a["vt"]
@@ -1469,17 +1289,36 @@ def gewichtensweep(I, d, actief, n, tijd=20, gap=None):
     return dict(runs=res, prijzen=prijs_per_punt(res), alternatieven=kies_alternatieven(res), rekentijd=time.time() - t0)
 
 
+def bewaar_sweep(sweep):
+    """Bewaart de sweep-roosters, zodat --no-sweep E7 zonder herberekening kan tonen."""
+    import json
+    data = {d: dict(rekentijd=sw["rekentijd"], runs=sw["runs"]) for d, sw in sweep.items()}
+    with open(SWEEP_BESTAND, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+
+
+def laad_sweep():
+    """Laadt de bewaarde sweep-roosters; prijs per punt en richtingen worden opnieuw afgeleid."""
+    import json
+    if not os.path.exists(SWEEP_BESTAND):
+        return {}
+    with open(SWEEP_BESTAND, encoding="utf-8") as f:
+        data = json.load(f)
+    uit = {}
+    for d, sw in data.items():
+        runs = sorted(sw["runs"], key=lambda x: x["nr"])
+        uit[d] = dict(runs=runs, prijzen=prijs_per_punt(runs), alternatieven=kies_alternatieven(runs),
+                      rekentijd=sw["rekentijd"])
+    return uit
+
+
 def prijs_per_punt(runs):
-    """Prijs van één tevredenheidspunt = helling van de efficiënte grens.
-    Lineaire regressie over de Pareto-roosters zonder tekort:
-        kost = a + b x patiëntpunten + c x verpleegkundigenpunten
-    b = EUR (per 4 weken) per extra verpleegkundige-dienst boven het minimum,
-    c = EUR per verpleegkundigentevredenheidspunt."""
+    """Prijs van één tevredenheidspunt = helling van de efficiënte grens."""
     P = [r for r in runs if r["pareto"] and r["tekort"] + r["tekort_t1"] == 0]
-    basis = "Pareto-roosters zonder tekort"
+    basis = "Pareto-efficient rosters without shortage"
     if len(P) < 6:
         P = [r for r in runs if r["tekort"] + r["tekort_t1"] == 0]
-        basis = "alle roosters zonder tekort (te weinig Pareto-punten)"
+        basis = "all rosters without shortage"
     if len(P) < 4:
         return None
     X = np.array([[1.0, r["boven_min"], r["vt"]] for r in P])
@@ -1487,7 +1326,6 @@ def prijs_per_punt(runs):
     coef, *_ = np.linalg.lstsq(X, yv, rcond=None)
     pred = X @ coef
     r2 = 1 - ((yv - pred) ** 2).sum() / max(1e-9, ((yv - yv.mean()) ** 2).sum())
-    # ook per variabele apart (eenvoudiger uit te leggen)
     los = {}
     for k in ("boven_min", "vt", "afstand_pct"):
         xv = np.array([r[k] for r in P])
@@ -1498,10 +1336,7 @@ def prijs_per_punt(runs):
 
 
 def kies_alternatieven(runs):
-    """Enkele 'richtingen' voor het management, gekozen uit de Pareto-roosters
-    zonder tekort: goedkoopste, meest patiëntvriendelijke, meest verpleeg-
-    kundigvriendelijke, dichtst bij het cyclische rooster, en een evenwicht
-    (kleinste genormaliseerde afstand tot het ideale punt)."""
+    """Enkele 'richtingen' voor het management, gekozen uit de Pareto-roosters zonder tekort: goedkoopste, meest..."""
     P = [r for r in runs if r["pareto"] and r["tekort"] + r["tekort_t1"] == 0] or \
         [r for r in runs if r["tekort"] + r["tekort_t1"] == 0] or runs
     if not P:
@@ -1514,28 +1349,21 @@ def kies_alternatieven(runs):
             return 0.0
         z = (r[k] - lo) / (hi - lo)
         return 1 - z if hoog_goed else z
-    alt = [("Goedkoopste rooster", min(P, key=lambda r: (r["kost"], -r["vt"]))),
-           ("Meeste patiënttevredenheid", max(P, key=lambda r: (r["boven_min"], -r["kost"]))),
-           ("Meeste verpleegkundigentevredenheid", max(P, key=lambda r: (r["vt"], -r["kost"]))),
-           ("Dichtst bij het cyclische rooster", min(P, key=lambda r: (r["afstand_pct"], r["kost"]))),
-           ("Evenwicht (aanbevolen)", min(P, key=lambda r: math.sqrt(norm("kost", r, False) ** 2
+    alt = [("Cheapest roster", min(P, key=lambda r: (r["kost"], -r["vt"]))),
+           ("Most patient satisfaction", max(P, key=lambda r: (r["boven_min"], -r["kost"]))),
+           ("Most nurse satisfaction", max(P, key=lambda r: (r["vt"], -r["kost"]))),
+           ("Closest to cyclic roster", min(P, key=lambda r: (r["afstand_pct"], r["kost"]))),
+           ("Balanced (recommended)", min(P, key=lambda r: math.sqrt(norm("kost", r, False) ** 2
                                                                      + norm("boven_min", r, True) ** 2
                                                                      + norm("vt", r, True) ** 2)))]
     return alt
 
 
-# =============================================================================
-# HOOFDPROGRAMMA
-# =============================================================================
-METHODEN = ["0. Cyclisch rooster D, enkel verlof en contracturen toegepast", "1. Huidige methode: verticaal (manueel)",
-            "2. Automatisch: verticaal + horizontaal + ruil", "3. Simulated annealing (start = cyclisch D)",
-            "4. Exact ILP-model (HiGHS)", "5. Automatisch, ZONDER aanwervingen"]
+METHODEN = ["Cyclic roster D (leave applied)", "Vertical (current manual method)", "Automatic heuristic",
+            "Simulated annealing", "Exact ILP", "Automatic, without new hires"]
 
 
-# =============================================================================
-# E9. BUFFERSWEEP (+ scenario verlof weigerbaar)
-# =============================================================================
-BUFFERS = [0.0, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]   # 5% geeft dezelfde lijnen als 10% (afronden naar boven)
+BUFFERS = [0.0, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
 
 
 def pool_kost(I, pool):
@@ -1547,14 +1375,7 @@ def pool_kost(I, pool):
 
 
 def buffersweep(I, basis_res, ilp_tijd, gap):
-    """Is de 25%-buffer van case D nodig? (feedback prof: 'is 25% genoeg? Dat weet je pas na case E')
-    Per buffer b: cyclische eis = cyclische_eis(I, d, b) (ceil(onafgeronde vraag C x (1 + b)) bij eenmaal_afronden) en type-1-eis ceil(1 x (1 + b)) -> nieuwe
-    lijnen (case D, S1) -> Giano met overplaatsing -> exact ILP-maandrooster per departement.
-    Het maandrooster dekt altijd enkel het minimum van case C (geen buffer in het rooster).
-    Telkens twee varianten: verlof altijd toegekend (regel van het ziekenhuis, sectie 6.2) en
-    verlof weigerbaar tegen 100 strafpunten per dag (tabel 9.18).
-    Kost ziekenhuis = personeelskost van de 4 departementen + loon van wie in de floating pool zit.
-    Bij b = buffer van In_Parameters (25%) hergebruiken we het ILP-rooster uit E4 (zelfde cijfers als E5)."""
+    """Is de 25%-buffer van case D nodig?"""
     uit, t0 = [], time.time()
     for b in BUFFERS:
         I2 = dict(I)
@@ -1583,9 +1404,9 @@ def buffersweep(I, basis_res, ilp_tijd, gap):
                     try:
                         R, status, tt, _, _ = ro.ilp(tijd_kort(ilp_tijd), gap=max(gap, 0.01))
                     except Exception as fout:
-                        print(f"  ! buffer {b:.0%} {d}: ILP mislukt ({fout}), heuristiek gebruikt")
+                        print(f"  ! buffer {b:.0%} {d}: ILP failed ({fout}), heuristic used")
                         R, _ = ro.automatisch(ro.verticaal())
-                        status, tt = "heuristiek", 0.0
+                        status, tt = "heuristic", 0.0
                 e = ro.evalueer(R)
                 nieuw = [n for n in actief if n["nieuw"]]
                 rij["dept"][d] = dict(lijnen=lijnen[d]["n"], mensen=len(actief), aanw_n=len(nieuw),
@@ -1607,18 +1428,15 @@ def buffersweep(I, basis_res, ilp_tijd, gap):
                        verlof_toegekend=1 - sum(x["verlof_geweigerd"] for x in ds) / max(1, sum(x["verlof_dagen"] for x in ds)),
                        verlof_geweigerd=sum(x["verlof_geweigerd"] for x in ds))
             uit.append(rij)
-            print(f"  buffer {100 * b:3.0f}% verlof {'altijd toegekend' if hard else 'weigerbaar    '}: lijnen {rij['lijnen']:3d} "
-                  f"mensen {rij['mensen']:3d} aanw {rij['aanw_fte']:5.2f} FTE pool {rij['pool']:2d} | kost/jaar "
-                  f"{rij['kost'] * 13:10,.0f} | gedekt {100 * rij['pct_gedekt']:5.1f}% tekort {rij['tekort']:3d} | onbenut "
-                  f"{rij['uren_onbenut']:6,.0f} u | verlof toegekend {100 * rij['verlof_toegekend']:5.1f}%")
+            print(f"  buffer {100 * b:3.0f}% leave {'always granted' if hard else 'may be refused'}: lines {rij['lijnen']:3d} "
+                  f"nurses {rij['mensen']:3d} hires {rij['aanw_fte']:5.2f} FTE pool {rij['pool']:2d} | cost/year "
+                  f"{rij['kost'] * 13:10,.0f} | covered {100 * rij['pct_gedekt']:5.1f}% shortage {rij['tekort']:3d} | unused "
+                  f"{rij['uren_onbenut']:6,.0f} h | leave granted {100 * rij['verlof_toegekend']:5.1f}%")
     return dict(rijen=uit, rekentijd=time.time() - t0)
 
 
-# =============================================================================
-# E10. GEVOELIGHEID VAN EIGEN KEUZES (Giano en type-1-minimum)
-# =============================================================================
 DREMPELS = [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 50]
-WENS_SETS = [(5, 1), (5, 2), (5, 5), (8, 5), (10, 1), (10, 5)]     # (P_geen_voorkeur, P_dag)
+WENS_SETS = [(5, 1), (5, 2), (5, 5), (8, 5), (10, 1), (10, 5)]
 
 
 def giano_maten(I, toew, info):
@@ -1638,9 +1456,7 @@ def giano_maten(I, toew, info):
 
 
 def gevoeligheid_giano(I, lijnen):
-    """Drempel (= F + H) en strafkosten voor wensen in Giano; telkens het hele ziekenhuis met overplaatsing.
-    'Kan niet' krijgt hier 1000 i.p.v. 10, zodat een drempel boven 10 nooit een verboden lijn toelaat
-    (bij drempel 10 is dat hetzelfde als de basis)."""
+    """Drempel (= F + H) en strafkosten voor wensen in Giano; telkens het hele ziekenhuis met overplaatsing."""
     uit = dict(drempel=[], wensen=[])
     for naam, wijz in [(("drempel", x), dict(drempel=x)) for x in DREMPELS] + \
                       [(("wensen", w), dict(P_geen_voorkeur=w[0], P_dag=w[1])) for w in WENS_SETS]:
@@ -1669,21 +1485,18 @@ def gevoeligheid_type1(I, res, ilp_tijd, gap):
                 try:
                     R, status, _, _, _ = ro.ilp(tijd_kort(ilp_tijd), gap=max(gap, 0.01))
                 except Exception as fout:
-                    print(f"  ! type 1 = {t} {d}: ILP mislukt ({fout}), heuristiek gebruikt")
+                    print(f"  ! type 1 = {t} {d}: ILP failed ({fout}), heuristic used")
                     R, _ = ro.automatisch(ro.verticaal())
-                    status = "heuristiek"
+                    status = "heuristic"
             e = ro.evalueer(R)
             uit.append(dict(t1=t, dept=d, status=status, **{k: e[k] for k in (
                 "tekort", "tekort_t1", "pct_gedekt", "boven_min", "sterke_aversie", "voorkeur", "uren_onbenut", "kost",
                 "afstand_pct", "totaal")}))
-            print(f"  type 1 = {t} {d}: tekort {e['tekort']:3d} type-1-tekort {e['tekort_t1']:3d} gedekt "
-                  f"{100 * e['pct_gedekt']:5.1f}% sterke aversie {e['sterke_aversie']:3d}")
+            print(f"  type 1 = {t} {d}: shortage {e['tekort']:3d} type 1 shortage {e['tekort_t1']:3d} covered "
+                  f"{100 * e['pct_gedekt']:5.1f}% strong aversion {e['sterke_aversie']:3d}")
     return uit
 
 
-# =============================================================================
-# INLEVERBESTAND VAN DE CURSUS
-# =============================================================================
 def inlever_ids(I, actief):
     """Personeelsnummers in het formaat van het inleverbestand. Nieuwe aanwervingen krijgen
     30 + type + departement + volgend nummer (bv. 302A033), na het hoogste bestaande nummer."""
@@ -1704,12 +1517,9 @@ def inlever_ids(I, actief):
 
 
 def schrijf_inleverbestand(I, res, bron=INLEVER_BRON, doel=INLEVER_DOEL):
-    """Vult het invulbestand van de cursus (bladen 'Case D CyclicRosterDepX Output' en 'Case E ... Output')
-    met onze resultaten: cyclisch rooster per verpleegkundige (28 dagen), voorkeuren (tabel 9.20, E D L N F),
-    tewerkstelling en type, de regels (Constraints) en het aanbevolen maandrooster (exact ILP).
-    Codes zoals de template: 0 = vrij, 1 = Early, 2 = Late, 3 = Night. Cases A-C blijven zoals in de bron."""
+    """Vult het invulbestand van de cursus (bladen 'Case D CyclicRosterDepX Output' en 'Case E ..."""
     if not os.path.exists(bron):
-        print(f"  (inleverbestand overgeslagen: {bron} niet gevonden)")
+        print(f"  (submission file skipped: {bron} not found)")
         return None
     wb = openpyxl.load_workbook(bron)
     code = {0: 1, 1: 2, 2: 3, F: 0}
@@ -1753,10 +1563,10 @@ def schrijf_inleverbestand(I, res, bron=INLEVER_BRON, doel=INLEVER_DOEL):
                 ws.cell(4 + i, 2 + dg, code[int(R[i, dg])])
         info[d] = dict(n=n_v, nieuw=[x for x, n in zip(ids, ro.v) if n["nieuw"]])
     ws = wb["Case E Constraints Output"]
-    for b in range(4):                     # één blok van 28 rijen per departement, overal dezelfde regels
+    for b in range(4):
         o = 28 * b
         ws.cell(4 + o, 1, 0)
-        ws.cell(4 + o, 2, int(I["uren_per_fte_week"] * H / 7 / I["betaalde_uren"][0]))   # 20 diensten van 8 u
+        ws.cell(4 + o, 2, int(I["uren_per_fte_week"] * H / 7 / I["betaalde_uren"][0]))
         ws.cell(8 + o, 1, 1)
         ws.cell(8 + o, 2, int(I["max_opeenvolgend"]))
         for k in range(3):
@@ -1770,47 +1580,46 @@ def schrijf_inleverbestand(I, res, bron=INLEVER_BRON, doel=INLEVER_DOEL):
             wb.save(doel)
             break
         except PermissionError:
-            antw = input(f"{os.path.basename(doel)} is geopend in Excel. Sluit het en druk op Enter (q = overslaan): ")
+            antw = input(f"{os.path.basename(doel)} is open in Excel. Close it and press Enter (q = skip): ")
             if antw.strip().lower() == "q":
                 return None
-    print(f"  Inleverbestand geschreven: {doel}")
+    print(f"  Submission file written: {doel}")
     return info
 
 
 def los_op():
     t_start = time.time()
     I = lees_inputs()
-    print("Inputs gelezen en gecontroleerd.")
+    print("Inputs read and checked.")
     gap = I["mip_gap"]
-    ilp_tijd = 20 if SNEL else (int(I["ilp_tijdslimiet"]) or None)     # 0 = geen tijdslimiet
+    ilp_tijd = 20 if SNEL else (int(I["ilp_tijdslimiet"]) or None)
     sa_it = int(I["sa_iteraties"] // (4 if SNEL else 1))
     res = dict(I=I, oud=analyse_oud_rooster(I), D={}, ilp_toew={}, rooster={}, verg={}, gevoelig=[], vraag=[])
-    # Representatieve maand? vakantie = gevraagde vrije dagen boven de normale vrije dagen van het contract
     H = int(I["horizon_dagen"])
     res["vakantie"] = {}
     for d in DEPTS:
         cd = [n["rate"] * I["uren_per_fte_week"] * H / 7 / I["betaalde_uren"][0] for n in I["verpl"][d]]
         vak = [max(0.0, c - (H - n["verlof"].sum())) for c, n in zip(cd, I["verpl"][d])]
         res["vakantie"][d] = sum(vak) / max(1e-9, sum(cd))
-    print("Vakantie (aandeel contractdagen): " + ", ".join(f"{d} {100 * v:.1f}%" for d, v in res["vakantie"].items())
-          + "  (realistisch: 1/12 = 8,3%)")
+    print("Holiday (share of contract days): " + ", ".join(f"{d} {100 * v:.1f}%" for d, v in res["vakantie"].items())
+          + "  (realistic: 1/12 = 8.3%)")
 
     for d in DEPTS:
         res["D"][d] = case_d_lijnen(I, d)
         D = res["D"][d]
-        print(f"E1 case D (S1) dept {d}: {D['n']} lijnen ({D['t1']} T1 / {D['t2']} T2), weekkost {D['weekkost']:.0f} EUR")
+        print(f"E1 case D (S1) dept {d}: {D['n']} lines ({D['t1']} T1 / {D['t2']} T2), weekly cost {D['weekkost']:.0f} EUR")
         res["ilp_toew"][d] = ilp_toewijzing(I, d, D["lijnen"])
     res["toew"], res["pool_info"] = giano_alle(I, {d: res["D"][d]["lijnen"] for d in DEPTS})
     pi = res["pool_info"]
-    print(f"E3 Giano + overplaatsing: floating pool {pi['pool']} van {pi['eigen_totaal']} verpl. "
-          f"({100 * pi['pct']:.1f}%, plafond {pi['plafond']})")
+    print(f"E3 Giano + transfers: floating pool {pi['pool']} of {pi['eigen_totaal']} nurses "
+          f"({100 * pi['pct']:.1f}%, limit {pi['plafond']})")
 
     for d in DEPTS:
         t = res["toew"][d]
         actief = t["actief"]
         n_nieuw = sum(n["nieuw"] for n in actief)
-        print(f"\n=== Departement {d} ===  {len(actief) - n_nieuw} eigen/overgeplaatste verpl. (waarvan {len(t['in_'])} "
-              f"overgeplaatst), {n_nieuw} aanwervingen ({sum(n['rate'] for n in actief if n['nieuw']):.2f} FTE)")
+        print(f"\n=== Department {d} ===  {len(actief) - n_nieuw} current nurses ({len(t['in_'])} "
+              f"transferred in), {n_nieuw} new hires ({sum(n['rate'] for n in actief if n['nieuw']):.2f} FTE)")
         ro = Rooster(I, d, actief)
         uit = {}
         R0 = ro.startrooster()
@@ -1820,47 +1629,46 @@ def los_op():
         uit[METHODEN[1]] = (Rv, time.time() - t0, "")
         t0 = time.time()
         Ra, it = ro.automatisch(Rv)
-        uit[METHODEN[2]] = (Ra, time.time() - t0, f"{it} iteraties")
+        uit[METHODEN[2]] = (Ra, time.time() - t0, f"{it} iterations")
         t0 = time.time()
         Rs, acc = ro.simulated_annealing(None, sa_it, I["sa_T0"], I["sa_Teind"])
-        uit[METHODEN[3]] = (Rs, time.time() - t0, f"{sa_it:,} stappen, {100 * acc:.0f}% aanvaard".replace(",", "."))
+        uit[METHODEN[3]] = (Rs, time.time() - t0, f"{sa_it:,} steps, {100 * acc:.0f}% accepted")
         beste_start = min((Ra, Rs), key=lambda R: ro.evalueer(R)["totaal"])
         try:
             Ri, status, ti, grens, _ = ro.ilp(ilp_tijd, start=beste_start, gap=gap)
             if ro.is_haalbaar(Ri) and ro.evalueer(Ri)["totaal"] <= ro.evalueer(beste_start)["totaal"] + 1e-6:
                 uit[METHODEN[4]] = (Ri, ti, status)
             else:
-                print(f"  ! ILP gaf geen beter haalbaar rooster (status: {status}); het beste heuristische rooster wordt gebruikt.")
+                print(f"  ! ILP gave no better feasible roster (status: {status}); the best heuristic roster is used.")
                 grens = None
-        except Exception as fout:                          # robuust: solver-probleem -> heuristiek blijft
-            print(f"  ! ILP mislukt ({fout}); het beste heuristische rooster wordt gebruikt.")
+        except Exception as fout:
+            print(f"  ! ILP failed ({fout}); the best heuristic roster is used.")
             grens = None
         eigen = [n for n in actief if not n["nieuw"]]
         ro_e = Rooster(I, d, eigen)
         Re, _ = ro_e.automatisch(ro_e.verticaal())
         res["rooster"][d] = dict(ro=ro, uit=uit, ro_eigen=ro_e, R_eigen=Re, ilp_grens=grens)
         for naam, (R, tt, info) in uit.items():
-            assert naam.startswith("0.") or ro.is_haalbaar(R), f"{naam} is niet haalbaar!"
+            assert naam == METHODEN[0] or ro.is_haalbaar(R), f"{naam} is not feasible!"
             e = ro.evalueer(R)
             e.update(rekentijd=tt, info=info)
             res["verg"][(d, naam)] = e
-            print(f"  {naam:47s} straf {e['totaal']:8.0f} | tekort {e['tekort'] + e['tekort_t1']:3d} | "
-                  f"boven min {e['boven_min']:4d} | aversie {e['voorkeur']:5.0f} | afst.cycl {100 * e['afstand_pct']:4.1f}% | "
-                  f"eerl {e['eerlijkheid']:5.1f} | kost {e['kost']:8.0f} | {tt:5.1f}s {info}")
+            print(f"  {naam:32s} penalty {e['totaal']:8.0f} | shortage {e['tekort'] + e['tekort_t1']:3d} | "
+                  f"above min {e['boven_min']:4d} | aversion {e['voorkeur']:5.0f} | dist. cyclic {100 * e['afstand_pct']:4.1f}% | "
+                  f"fairness {e['eerlijkheid']:5.1f} | cost {e['kost']:8.0f} | {tt:5.1f}s {info}")
         e = ro_e.evalueer(Re)
-        e.update(rekentijd=0, info="enkel huidige verpleegkundigen (+ overgeplaatsten)")
+        e.update(rekentijd=0, info="current nurses only (incl. transfers)")
         res["verg"][(d, METHODEN[5])] = e
-        print(f"  {METHODEN[5]:47s} straf {e['totaal']:8.0f} | tekort {e['tekort'] + e['tekort_t1']:3d}")
+        print(f"  {METHODEN[5]:32s} penalty {e['totaal']:8.0f} | shortage {e['tekort'] + e['tekort_t1']:3d}")
 
-    # ---------------- E6: enkele gewichtensets (dept A) ---------------------
-    print("\n=== E6 gewichtensets (departement A, automatische methode) ===")
+    print("\n=== E6 weight sets (department A, automatic method) ===")
     basis = dict(I["gewichten"])
-    sets = [("Basis (tabel 9.18, geen buffer)", {}, None),
-            ("Cyclisch rooster genegeerd (W_cyclisch = 0)", dict(W_cyclisch=0), None),
-            ("Cyclisch rooster belangrijker (W_cyclisch = 5)", dict(W_cyclisch=5), None),
-            ("Eerlijkheid zwaar (W_eerlijkheid = 20)", dict(W_eerlijkheid=20), None),
-            ("Overbezetting niet bestraft (W_overbezetting = 0)", dict(W_overbezetting=0), None),
-            ("Oude aanpak: buffer tot cyclische eis D 'gratis' (buffer_rooster = 0,25)", {}, I["buffer"])]
+    sets = [("Base case (table 9.18, no buffer)", {}, None),
+            ("Cyclic roster ignored (weight 0)", dict(W_cyclisch=0), None),
+            ("Cyclic roster more important (weight 5)", dict(W_cyclisch=5), None),
+            ("Fairness weighs more (weight 20)", dict(W_eerlijkheid=20), None),
+            ("Overstaffing not penalised (weight 0)", dict(W_overbezetting=0), None),
+            ("Old approach: 25% buffer in the roster is free", {}, I["buffer"])]
     actA = res["toew"]["A"]["actief"]
     for naam, wijz, buf in sets:
         g = dict(basis, **wijz)
@@ -1869,20 +1677,18 @@ def los_op():
         e_eigen = ro.evalueer(R)
         e_basis = Rooster(I, "A", actA, basis).evalueer(R)
         res["gevoelig"].append((naam, g, e_eigen, e_basis, buf))
-        print(f"  {naam:60s} tekort {e_eigen['tekort'] + e_eigen['tekort_t1']:3d} boven min {e_eigen['boven_min']:4d} "
-              f"aversie {e_eigen['voorkeur']:6.0f} afst {100 * e_eigen['afstand_pct']:4.1f}% eerl {e_eigen['eerlijkheid']:6.1f}")
+        print(f"  {naam:48s} shortage {e_eigen['tekort'] + e_eigen['tekort_t1']:3d} above min {e_eigen['boven_min']:4d} "
+              f"aversion {e_eigen['voorkeur']:6.0f} dist. {100 * e_eigen['afstand_pct']:4.1f}% fairness {e_eigen['eerlijkheid']:6.1f}")
 
-    # ---------------- E8: gevoeligheid voor de vraag -------------------------
-    print("\n=== E8 gevoeligheid voor de vraag (ILP, staffing vast) ===")
-    # 'sl' = vraag bij het service level (66%/55%, = case C); 'gem' = gemiddelde vraag (service level 50%)
-    scen = [("Vraag bij SL -10%", 0.9, 0.0, "sl"), ("Basis: vraag bij SL (minimum case C)", 1.0, 0.0, "sl"),
-            ("Vraag bij SL +10%", 1.1, 0.0, "sl"), ("Vraag bij SL +20%", 1.2, 0.0, "sl"),
-            ("Vraag bij SL +25% (= cyclische eis case D)", 1.25, 0.0, "sl"),
-            ("Gemiddelde vraag (SL 50%)", 1.0, 0.0, "gem"), ("Gemiddelde vraag +10%", 1.1, 0.0, "gem"),
-            ("Gemiddelde vraag +20%", 1.2, 0.0, "gem"),
-            ("Extra afwezigheid 5% (ziekte), vraag bij SL", 1.0, 0.05, "sl")]
+    print("\n=== E8 demand sensitivity (ILP, fixed staffing) ===")
+    scen = [("Demand at service level -10%", 0.9, 0.0, "sl"), ("Base case: demand at service level", 1.0, 0.0, "sl"),
+            ("Demand at service level +10%", 1.1, 0.0, "sl"), ("Demand at service level +20%", 1.2, 0.0, "sl"),
+            ("Demand at service level +25%", 1.25, 0.0, "sl"),
+            ("Average demand", 1.0, 0.0, "gem"), ("Average demand +10%", 1.1, 0.0, "gem"),
+            ("Average demand +20%", 1.2, 0.0, "gem"),
+            ("5% extra absence", 1.0, 0.05, "sl")]
     if not I["vraag_gem"]:
-        print("  ! gemiddelde vraag ontbreekt (In_Parameters O-Q): scenario's 'gemiddelde vraag' overgeslagen")
+        print("  ! average demand is missing: 'average demand' scenarios skipped")
         scen = [x for x in scen if x[3] != "gem"]
     for naam, f, ziek, bron in scen:
         for d in DEPTS:
@@ -1890,7 +1696,7 @@ def los_op():
             if ziek:
                 rnd = random.Random(SEED + ord(d))
                 actief = [dict(n) for n in actief]
-                for n in actief:                  # extra afwezigheidsdagen (vaste seed)
+                for n in actief:
                     v = n["verlof"].copy()
                     for dg in range(int(I["horizon_dagen"])):
                         if not v[dg] and rnd.random() < ziek:
@@ -1901,47 +1707,51 @@ def los_op():
             try:
                 R, status, tt, _, _ = ro.ilp(tijd_kort(ilp_tijd), gap=max(gap, 0.01))
             except Exception as fout:
-                print(f"  ! {naam} {d}: ILP mislukt ({fout}), heuristiek gebruikt")
+                print(f"  ! {naam} {d}: ILP failed ({fout}), heuristic used")
                 R, _ = ro.automatisch(ro.verticaal())
-                status, tt = "heuristiek", 0
+                status, tt = "heuristic", 0
             e = ro.evalueer(R)
             res["vraag"].append(dict(scenario=naam, factor=f, ziek=ziek, bron=bron, dept=d, minr=minb, status=status, rekentijd=tt, **{
                 k: e[k] for k in ("tekort", "tekort_t1", "diensten_met_tekort", "boven_min", "bezettingsgraad", "uren_onbenut",
                                   "kost_onbenut", "kost", "vt_per_dag", "gem_voorkeur_per_dag", "eerlijkheid", "afstand_pct",
                                   "uren_over")}))
-            print(f"  {naam:42s} {d}: min {minb} tekort {e['tekort'] + e['tekort_t1']:3d} boven min {e['boven_min']:4d} "
-                  f"onbenut {e['uren_onbenut']:6.0f} u  kost {e['kost']:8.0f}  ({tt:4.1f}s)")
+            print(f"  {naam:36s} {d}: min {minb} shortage {e['tekort'] + e['tekort_t1']:3d} above min {e['boven_min']:4d} "
+                  f"unused {e['uren_onbenut']:6.0f} h  cost {e['kost']:8.0f}  ({tt:4.1f}s)")
 
-    # ---------------- E9: buffersweep + verlof weigerbaar ---------------------
     res["buffersweep"] = None
     if not GEEN_BUFFERSWEEP:
-        print("\n=== E9 buffersweep (lijnen case D met 0-25% buffer) + verlof weigerbaar (ILP) ===")
+        print("\n=== E9 buffer sweep (case D lines with 0-50% buffer) + leave may be refused (ILP) ===")
         res["buffersweep"] = buffersweep(I, res, ilp_tijd, gap)
-        print(f"  klaar in {res['buffersweep']['rekentijd']:.0f} s")
+        print(f"  done in {res['buffersweep']['rekentijd']:.0f} s")
 
-    # ---------------- E10: gevoeligheid eigen keuzes ---------------------------
-    print("\n=== E10 gevoeligheid: drempel en wensen in Giano, minimum type 1 ===")
+    print("\n=== E10 sensitivity: Giano threshold and wishes, minimum type 1 ===")
     res["gevoelig_giano"] = gevoeligheid_giano(I, {d: res["D"][d]["lijnen"] for d in DEPTS})
     for k in ("drempel", "wensen"):
         for m in res["gevoelig_giano"][k]:
-            print(f"  {k} {m['waarde']}: geplaatst {m['geplaatst']} verhuisd {m['verhuisd']} pool {m['pool']} aanw "
-                  f"{m['aanw_n']} ({m['aanw_fte']:.2f} FTE) gebroken dienst/dag {m['dienstwens_gebroken']}/{m['dagwens_gebroken']}")
+            print(f"  {'threshold' if k == 'drempel' else 'wishes'} {m['waarde']}: placed {m['geplaatst']} transferred {m['verhuisd']} "
+                  f"pool {m['pool']} hires {m['aanw_n']} ({m['aanw_fte']:.2f} FTE) broken shift/day wishes "
+                  f"{m['dienstwens_gebroken']}/{m['dagwens_gebroken']}")
     res["gevoelig_type1"] = gevoeligheid_type1(I, res, ilp_tijd, gap)
 
-    # ---------------- E7: gewichtensweep -------------------------------------
     res["sweep"] = {}
     if not GEEN_SWEEP:
         n = int(arg_waarde("--sweep", 24 if SNEL else int(I["sweep_runs"])))
         depts = [x for x in str(arg_waarde("--sweep-dept", "".join(I["sweep_dept"]))).upper() if x in DEPTS] or ["A"]
         for d in depts:
-            print(f"\n=== E7 gewichtensweep departement {d}: {n} roosters ===")
-            sw = gewichtensweep(I, d, res["toew"][d]["actief"], n, tijd=10 if SNEL else 20)   # E7: wel een limiet (20 s per rooster), anders duurt de sweep uren
+            print(f"\n=== E7 weight sweep department {d}: {n} rosters ===")
+            sw = gewichtensweep(I, d, res["toew"][d]["actief"], n, tijd=10 if SNEL else 20)
             res["sweep"][d] = sw
             p = sw["prijzen"]
-            print(f"  klaar in {sw['rekentijd']:.0f} s; {sum(r['pareto'] for r in sw['runs'])} Pareto-roosters")
+            print(f"  done in {sw['rekentijd']:.0f} s; {sum(r['pareto'] for r in sw['runs'])} Pareto-efficient rosters")
             if p:
-                print(f"  prijs: {p['eur_per_pat']:.0f} EUR per extra verpleegkundige-dienst, {p['eur_per_vt']:.1f} EUR per "
-                      f"tevredenheidspunt verpleegkundigen (R2 = {p['r2']:.2f}, {p['basis']})")
+                print(f"  price: {p['eur_per_pat']:.0f} EUR per extra nurse shift, {p['eur_per_vt']:.1f} EUR per "
+                      f"nurse satisfaction point (R2 = {p['r2']:.2f})")
+        if not SNEL:
+            bewaar_sweep(res["sweep"])
+    else:
+        res["sweep"] = laad_sweep()
+        if res["sweep"]:
+            print(f"\nE7: weight sweep results loaded from {os.path.basename(SWEEP_BESTAND)} (not recalculated)")
     res["rekentijd"] = time.time() - t_start
     return res
 
@@ -1950,26 +1760,26 @@ def main():
     try:
         resultaten = los_op()
     except InputFout as fout:
-        print("\nFOUT IN DE INPUTS\n" + str(fout))
+        print("\nERROR IN THE INPUTS\n" + str(fout))
         sys.exit(1)
     from excel_export import schrijf_excel, maak_grafieken
     try:
         maak_grafieken(resultaten, GRAFIEKEN)
-    except Exception as fout:                        # PNG's zijn optioneel (matplotlib)
-        print(f"  (PNG-grafieken niet gemaakt: {fout})")
+    except Exception as fout:
+        print(f"  (PNG charts not made: {fout})")
     while True:
         try:
             schrijf_excel(resultaten, BESTAND)
             break
         except PermissionError:
-            antw = input("Case_E.xlsx is geopend in Excel. Sluit het en druk op Enter (of typ q om te stoppen): ")
+            antw = input("Case_E.xlsx is open in Excel. Close it and press Enter (or type q to stop): ")
             if antw.strip().lower() == "q":
                 sys.exit(1)
     try:
         schrijf_inleverbestand(resultaten["I"], resultaten)
     except Exception as fout:
-        print(f"  ! inleverbestand niet geschreven: {fout}")
-    print(f"\nKlaar in {resultaten['rekentijd']:.0f} s. Resultaten staan in {BESTAND}")
+        print(f"  ! submission file not written: {fout}")
+    print(f"\nDone in {resultaten['rekentijd']:.0f} s. Results are in {BESTAND}")
 
 
 if __name__ == "__main__":

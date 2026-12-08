@@ -1,61 +1,112 @@
-# Case E – Shift Scheduling (Python)
+# Case E – Shift Scheduling
 
-## Bestanden
-| Bestand | Wat |
+In case E maken we voor de vier departementen van het M.-Mathilde ziekenhuis een concreet maandrooster van 28 dagen. We vertrekken van wat we in de vorige cases bepaald hebben: de vraag naar verpleegkundigen (case A en C), het budget (case B) en het cyclische rooster met de roosterlijnen (case D). Daarmee beantwoorden we de drie vragen van Annabelle:
+
+1. Ligt het slechte maandrooster aan de staffing of aan de manier van roosteren?
+2. Hoe koppelen we de echte verpleegkundigen aan de nieuwe, anonieme roosterlijnen van case D?
+3. Doet een automatische roostermethode het beter dan de manuele methode van vandaag?
+
+We hebben alles in Python opgelost in plaats van met de C++-template van de cursus. Zo konden we naast de heuristieken ook een exact model (ILP) draaien om te zien hoe goed de heuristieken zijn.
+
+## Wat staat waar?
+
+| Bestand | Inhoud |
 |---|---|
-| `Case_E.xlsx` | **Alles in één Excel**: overzicht + conclusies, keuzes met motivatie, inputs uit case A–D (bladen `In_...` en `gegeven`) en alle resultaten (bladen `E0`–`E10`) |
-| `case_e.py` | Het model: cyclisch rooster case D, toewijzing van Giano (+ overplaatsing), verticale / automatische methode, simulated annealing, exact ILP, gewichtensweep, vraaggevoeligheid, buffersweep + verlof weigerbaar |
-| `excel_export.py` | Schrijft de resultaten, uitlegteksten en grafieken naar `Case_E.xlsx` en de map `grafieken/` |
-| `Case_E_inleverbestand.xlsx` | Het invulbestand van de cursus, door `case_e.py` ingevuld: cyclische roosters, voorkeuren, regels en maandroosters (exact ILP). Bron: `bronbestanden/Case_E_input_ingevuld.xlsx` (cases A–C al ingevuld) |
-| `bouw_inputs.py` | Haalt de inputs uit de bronbestanden (case A–D en exhibits) en zet ze in de `In_`-bladen |
-| `grafieken/` | PNG-grafieken (Engels, voor het rapport): trade-offs E7, methoden E5, vraaggevoeligheid E8, buffer E9 |
-| `bronbestanden/` | Onze eerdere Excel-bestanden, de exhibits en memo 2 |
+| `Case_E.xlsx` | Alle inputs en resultaten in één Excel (Engels). Begin bij het blad `Overview`. |
+| `Case_E_inleverbestand.xlsx` | Het invulbestand van de cursus, automatisch ingevuld met onze roosters. |
+| `Case_E_uitleg.pdf` | Uitleg bij de Excel: het verhaal, de bladen, de aannames en de conclusies. |
+| `bouw_inputs.py` | Verzamelt de inputs uit de bronbestanden en zet ze in Excel. |
+| `case_e.py` | Het model zelf. |
+| `excel_export.py` | Schrijft de resultaten naar Excel en maakt de grafieken. |
+| `e7_sweep_results.json` | De 500 roosters van de laatste gewichtensweep (zie E7). |
+| `grafieken/` | PNG-grafieken voor het rapport. |
+| `bronbestanden/` | Onze Excel-bestanden van case A–D, de exhibits van de case, de bufferanalyse en memo 2. |
 
-## Draaien
+## Het model draaien
+
 ```
 pip install numpy openpyxl "pulp==2.9.0" highspy matplotlib
-python case_e.py               # alles, inclusief gewichtensweep E7 (duurt het langst)
-python case_e.py --snel        # korte test (kleine sweep), ongeveer 1 minuut
-python case_e.py --sweep 1000  # gewichtensweep met 1000 roosters (ongeveer 2x zo lang)
-python case_e.py --geen-sweep  # zonder blad E7, ongeveer 3 minuten
-python case_e.py --geen-buffersweep  # zonder blad E9
-python bouw_inputs.py          # enkel nodig als de bronbestanden veranderen
+python case_e.py --no-sweep
 ```
-Let op: pulp 3.x/4.x heeft een andere API; gebruik pulp 2.9.0. matplotlib is optioneel (enkel voor de PNG's).
 
-Gewichten of parameters aanpassen? Wijzig de gele cellen in `In_Parameters` en draai `case_e.py` opnieuw.
-Sluit `Case_E.xlsx` in Excel voor je het script draait (anders vraagt het script om het te sluiten).
-Foute of ontbrekende inputs geven een duidelijke melding; kleine fouten (bv. een lege voorkeurscore) worden opgevangen en staan als waarschuwing bovenaan `Overzicht`.
+Dat duurt ongeveer 13 minuten. Met `--no-sweep` wordt de gewichtensweep (E7) niet opnieuw gerekend, maar uit `e7_sweep_results.json` gehaald. Wil je de sweep wel opnieuw draaien, gebruik dan gewoon `python case_e.py` (reken op een uur of meer). Andere opties: `--quick` voor een korte test, `--sweep 1000` voor een grotere sweep en `--no-buffer-sweep` om E9 over te slaan. De oude Nederlandse opties (`--geen-sweep`, `--snel`, `--geen-buffersweep`) werken nog.
 
-## Wat is er veranderd na de feedback van de prof (30/11/2026)
-- **Geen buffer in het maandrooster**: het rooster dekt enkel het minimum van case C; elke verpleegkundige erboven telt als overbezetting (`buffer_rooster = 0`). De oude aanpak (buffer tot de cyclische eis gratis) staat nog in E6. Een veranderende vraag zit in **E8**.
-- **Afstand tot het cyclische rooster van case D**: % afwijkende cellen (extra werkdag / geschrapte dag / andere dienst) en afstand in bezetting, voor elke methode (E5) en elk rooster van de sweep (E7).
-- **Realistische kost**: contractloon van iedereen op de loonlijst (ook tijdens verlof en onbenutte uren) + toeslagen + overuren. Doeluren = tewerkstelling x 160 u; enkel echte vakantie (meer vrije dagen dan het contract geeft) verlaagt ze. De vakantie in de maand is 6,7–9,1%, dicht bij 1/12: de maand is representatief.
-- **Floating pool max. 2%**: overtallige verpleegkundigen van C en D worden eerst overgeplaatst naar open lijnen in A (stap 2b), vóór er extern aangeworven wordt. Pool nu 0, aanwervingen A 11,5 FTE i.p.v. 17,5.
-- **Simulated annealing** (start = cyclisch rooster D) naast verticaal, automatisch en ILP.
-- **ILP met tolerance gap** (`mip_gap = 0,005`).
-- **Gewichtensweep (E7)**: standaard 500 ILP-roosters met andere gewichten voor kost, patiënt- en verpleegkundigentevredenheid; het model kiest zelf hoeveel aanwervingen nodig zijn. Trade-off-grafieken, Pareto-roosters, prijs van een tevredenheidspunt en vijf alternatieven.
+Een paar praktische dingen:
+- Gebruik pulp 2.9.0; nieuwere versies hebben een andere API. HiGHS (`highspy`) is de solver. matplotlib is enkel nodig voor de PNG-grafieken.
+- Sluit `Case_E.xlsx` voor je het script start, anders kan het niet schrijven.
+- Een parameter aanpassen (een gewicht, de buffer, de drempel van Giano …) doe je in kolom B van het blad `Parameters`. Daarna draai je `case_e.py` opnieuw.
+- Foute of ontbrekende inputs geven een duidelijke melding. Kleine fouten, zoals een lege voorkeurscore, vangt het model zelf op; ze staan dan als "Input warnings" in `Overview`.
+- `bouw_inputs.py` moet je enkel opnieuw draaien als er iets in de bronbestanden verandert.
 
-## Toegevoegd op 01/12/2026: buffersweep en verlof weigerbaar (blad E9)
-Na de vergelijking met de andere versie van case E (`Case_E_Versie_2`). De vorige bestanden staan in `archief_versie_30nov/`. E0 tot E8 geven exact dezelfde cijfers als voorheen.
-- **Buffersweep**: de buffer van case D is 0, 10, 15, 20 en 25%. Per buffer: nieuwe lijnen, Giano met overplaatsing en een exact ILP-maandrooster voor alle afdelingen. De kost bevat ook het loon van wie in de floating pool zit. Bij 25% is het rooster hetzelfde als in E4/E5.
-- **Verlof weigerbaar**: een verlofdag mag ingepland worden tegen 100 strafpunten (tabel 9.18). De basisregel blijft "verlof altijd toegekend".
-- Grafiek: `grafieken/E9_buffer_cost_vs_coverage.png`.
-- Belangrijkste uitkomst (nog met dubbele afronding, zie 07/12): met verlof altijd toegekend geeft 25% buffer 99,4% gedekte diensten voor 5,50 M€ per jaar en 5.202 onbenutte uren per 4 weken. Mag verlof geweigerd worden, dan dekt 10% buffer alles (98,7% van het verlof toegekend) voor 5,11 M€: 394.000 € per jaar minder en 2.856 onbenutte uren.
+## Hoe de code in elkaar zit
 
-## Toegevoegd op 01/12/2026 (namiddag): geen overuren (harde regel)
-Niemand werkt meer betaalde uren dan zijn doeluren, in alle methodes en scenario's (verticaal, automatisch, SA, ILP, E6 tot E9). Het cyclische referentierooster schrapt de diensten boven de doeluren waar de bezetting het hoogst is. Vorige versie (met overuren): `archief_versie_01dec_met_overuren/`. Rekentijd nu ongeveer 10 minuten (E7 duurt langer).
+De code volgt het stappenplan van de case. De namen van functies en variabelen zijn in het Nederlands, de Excel en de uitvoer in de terminal in het Engels.
 
-## Toegevoegd op 01/12/2026 (namiddag, 2): inleverbestand en blad E10
-- **Inleverbestand**: `case_e.py` vult na elke run het invulbestand van de cursus in en schrijft `Case_E_inleverbestand.xlsx`. Codes: 0 vrij, 1 Early, 2 Late, 3 Night. Nieuwe aanwervingen krijgen een personeelsnummer 301/302 + departement + volgend nummer.
-- **Blad E10_Gevoeligheid**: drempel van Giano (= F + H) van 1 tot 50, strafkosten voor wensen in Giano (andere dienst 5/8/10, dagwens 1/2/3/5) en minimum type 1 per dienst (0/1/2).
-- **E9** gaat nu tot 50% buffer (30, 40 en 50% erbij).
+### 1. Inputs verzamelen (`bouw_inputs.py`)
+Dit script leest onze eerdere oplossingen (case A–D), de tabellen uit de case (9.16, 9.17 en 9.20) en de bufferanalyse, en zet alles in vier bladen van `Case_E.xlsx`:
+- `Inputs A-D`: wat we uit de vorige cases overnemen.
+- `Parameters`: diensten, bezetting per dienst, lonen, budget, strafgewichten en modelinstellingen.
+- `Nurses`: per departement de verpleegkundigen met hun contract. De tekst uit tabel 9.17 ("No early shifts", "Preference for night", "Tuesday day off" …) wordt hier vertaald naar regels die het model begrijpt.
+- `Preferences`: de voorkeurscores per verpleegkundige, dag en dienst.
 
-## Toegevoegd op 07/12/2026: één keer afronden en geen tijdslimiet
-Na de bufferanalyse (`bronbestanden/Buffer_analyse.xlsx` en `Buffers in de zorgvraag.html`).
-- **Eén keer afronden**: case C rondde de vraag per dienst af (`C_Dept_X_9h` rij 13) en case D rondde na de 25% buffer opnieuw af (`D_Inputs` B13:D16). Nu is de eis van D = ROUNDUP(onafgeronde vraag C x (1 + buffer)). De onafgeronde vraag staat in `In_Parameters` L-N. Schakelaar `eenmaal_afronden` (gele cel): 1 = één keer afronden, 0 = oude dubbele afronding (geeft exact de 144 lijnen van case D). Service level 66%/55%, piekdag, 25% buffer en 5 op / 2 af blijven hetzelfde; het maandrooster dekt nog steeds het minimum van case C.
-- Geldt in E1 (lijnen), E6 (oude aanpak: bovengrens = cyclische eis D), E8 (vraag +25%) en E9 (buffersweep).
-- **Geen tijdslimiet** meer voor de ILP's (`ilp_tijdslimiet = 0`): elk ILP stopt pas als het bewezen binnen de gap ligt (0,5%, in E8-E10 1%), zodat elke run dezelfde roosters geeft. Uitzondering: de gewichtensweep E7 houdt een limiet van 20 s per rooster (zonder limiet duurt de sweep uren; het is een verkenning van afwegingen).
-- Resultaat (25% buffer, verlof altijd toegekend) oud -> nieuw: 144 -> 134 lijnen (A 45, B 27, C 24, D 38; type 1/2: 36/98), aanwervingen 20,25 -> 14,25 FTE, floating pool 0 -> 2, personeelskost 5,50 -> 5,31 M€ per jaar, gedekte diensten 99,4% -> 97,9%, onbenutte uren 5.202 -> 4.036 per 4 weken. Met verlof weigerbaar dekt 10% buffer alles voor 4,98 M€.
-- **E8 vraaggevoeligheid aangepast**: de factor (−10% tot +25%) werkt nu op de onafgeronde vraag van case C, gevolgd door één ROUNDUP. Er zijn ook scenario's op de **gemiddelde vraag** (service level 50%, uit `Buf_Vraag` van de bufferanalyse, `In_Parameters` O-Q): gemiddeld, +10% en +20%. Kolom "Vraag-basis" in E8 geeft aan of het om "bij SL" of "gemiddeld" gaat. Tekorten B/C/D (28 dagen): basis 0/1/8, SL +10% 2/1/12, SL +20% 24/18/28, gemiddeld 0/0/2, gemiddeld +10% 0/1/8 (= basis), gemiddeld +20% 24/4/17.
-- Met `--geen-sweep` blijft het blad E7_Afwegingen uit de vorige run met sweep staan, samen met de E7-conclusie in Overzicht.
+Vanaf dan leest `case_e.py` enkel nog die Excel. Zo staat elke input op één zichtbare plaats.
+
+### 2. Het model (`case_e.py`)
+- **Inputs inlezen en controleren** (`lees_inputs`, `controleer_inputs`). Ontbreekt er iets of staat er een rare waarde, dan stopt het model met een duidelijke melding.
+- **E0 – Het huidige rooster** (`analyse_oud_rooster`). Vergelijkt het huidige 12-uursrooster met de eigen bezettingseis.
+- **E1 – Roosterlijnen** (`case_d_lijnen`). Rekent case D opnieuw uit met de twee-stapsmethode van Pedro: eerst het minimum aantal lijnen zodat elke dienst gedekt is, daarna de goedkoopste verdeling over type 1 en type 2.
+- **E2–E3 – Toewijzing van Giano** (`fte_budget`, `giano_stap12`, `giano_alle`). Verdeelt eerst het FTE-budget over de lijnen (stap 0). Daarna krijgt elke verpleegkundige een lijn met het scoresysteem uit de case (stap 1–3). We voegden een stap 2b toe: wie in zijn eigen departement geen plaats heeft, wordt eerst overgeplaatst naar een open lijn elders, vóór we extern aanwerven. `ilp_toewijzing` is een exact model als vergelijkingspunt.
+- **E4 – Het maandrooster** (klasse `Rooster`). Eén klasse met alle roostermethoden, zodat ze op precies dezelfde staffing en doelfunctie vergeleken worden:
+  - `verticaal`: de huidige manuele methode, dag per dag.
+  - `automatisch`: verticaal, daarna verbeterd per verpleegkundige (`horizontaal`) en door diensten te ruilen (`verticale_ruil`).
+  - `simulated_annealing`: start van het cyclische rooster en zoekt met kleine, toegelaten wijzigingen naar betere roosters.
+  - `ilp`: het exacte model met HiGHS.
+  - `evalueer`: berekent voor elk rooster alle maatstaven: tekorten, voorkeuren, eerlijkheid, afstand tot het cyclische rooster en kost.
+- **E5–E6 – Vergelijken**. Alle methoden naast elkaar, plus enkele andere gewichtensets voor departement A.
+- **E7 – Gewichtensweep** (`gewichtensweep`, `prijs_per_punt`, `kies_alternatieven`). 500 roosters met telkens andere gewichten voor kost, patiëntenzorg, voorkeuren en het cyclische rooster. Daaruit halen we wat een extra punt tevredenheid kost en vijf richtingen voor het management. De roosters worden bewaard in `e7_sweep_results.json`.
+- **E8 – Vraaggevoeligheid** (`vraag_scenario`). Wat gebeurt er met dezelfde staffing als de vraag stijgt of daalt, of als er meer afwezigheid is?
+- **E9 – Buffer en verlof** (`buffersweep`). Is de buffer van 25% uit case D nodig? Voor elke buffer van 0 tot 50% opnieuw lijnen, toewijzing en rooster, met verlof altijd toegekend of weigerbaar.
+- **E10 – Gevoeligheid van onze eigen keuzes** (`gevoeligheid_giano`, `gevoeligheid_type1`).
+- **Inleverbestand** (`schrijf_inleverbestand`). Vult het invulbestand van de cursus met onze cyclische roosters, voorkeuren, regels en maandroosters.
+- `los_op` voert alle stappen na elkaar uit; `main` start het geheel en schrijft de resultaten weg.
+
+### 3. Resultaten wegschrijven (`excel_export.py`)
+Maakt in `Case_E.xlsx` een blad per stap (`E0 Current roster` tot `E10 Sensitivity`), plus `Overview` en `Assumptions`. Waar het kan, staan er echte Excel-formules in, bv. de strafkost in E5 rekent met de gewichten uit `Parameters`. Verander je een gewicht, dan past de strafkost zich meteen aan. Het rooster zelf verandert pas na een nieuwe run. Daarnaast maakt het script de PNG-grafieken voor het rapport.
+
+## De belangrijkste aannames
+
+**Vraag en staffing**
+- Het maandrooster moet het minimum van case C dekken (A 9/9/7, B 6/6/4, C 5/5/3, D 8/8/6 voor Early/Late/Night). Elke verpleegkundige daarboven telt als overbezetting. De prof gaf als feedback dat case E geen buffer in het rooster zelf mag hebben; wat er gebeurt als de vraag verandert, testen we apart in E8.
+- De buffer van 25% uit case D blijft wel in de staffing, dus in het aantal roosterlijnen. Een cyclisch rooster moet immers afwezigheden kunnen opvangen.
+- We ronden de vraag maar één keer af, helemaal op het einde: eis per dienst = vraag van case C × 1,25, naar boven afgerond. In case C en D rondden we twee keer af, en elke afronding legde er stilletjes personeel bij. Met één afronding hebben we 134 roosterlijnen in plaats van 144.
+- Beleid S1 uit case D: 5 dagen werken, 2 dagen vrij, geen identiek weekend. Dag 1 van het rooster is een maandag.
+- Minstens 1 type-1-verpleegkundige per dienst in het maandrooster, 2 in het cyclische rooster.
+
+**Verpleegkundigen**
+- Een score 100 in de voorkeurmatrix betekent verlof of een gevraagde vrije dag. Die wordt altijd toegekend, zoals de case zegt. "Verlof weigerbaar" is enkel een scenario in E9.
+- "No early shifts", "Only late shifts" en "No weekend shifts" zijn harde contractregels. "Preference for …" is een wens die al in de voorkeurscores zit.
+- Niemand werkt overuren. Minder werken dan het contract mag wel; die uren worden betaald maar niet ingepland ("onbenutte uren").
+- Maximaal 6 werkdagen per week en op rij, en nooit een Early of Late na een Night.
+- Iemand met een contract van x% moet ongeveer x% van 160 uur per 4 weken werken. Vraagt iemand meer vrije dagen dan zijn contract geeft, dan is dat vakantie en dalen zijn doeluren. In deze maand is de vakantie 7 tot 9% van de contractdagen, dicht bij 1/12, dus de maand is representatief.
+- Nieuwe aanwervingen staan overal onverschillig (score 5), zoals de case voorstelt.
+
+**Toewijzing (Giano)**
+- Straffen zoals in de case: 10 als iemand een lijn niet mag doen, 5 voor een andere dienst dan gewenst, 1 per ongewenste dag. Bij een score van 10 of meer krijgt iemand de lijn niet. In E10 zien we dat het resultaat niet verandert zolang de drempel 6 of hoger is.
+- Volgorde: eerst type 1 (die zijn schaars en mogen ook type-2-werk doen), dan nachten (het moeilijkst te vullen), dan Early en Late.
+- Overplaatsen gaat voor aanwerven. De floating pool blijft onder 2%, op vraag van de prof.
+- Een nieuwe aanwerving krijgt een contract gelijk aan het resterende budget, afgerond op 0,25 FTE.
+
+**Doelfunctie en kost**
+- Gewichten uit tabel 9.18: 100 per ontbrekende verpleegkundige, 1 per voorkeurpunt, 20 per verpleegkundige te veel, 5 per 8 uur afwijking van de doeluren. Het gewicht voor het cyclische rooster ("to be decided") hebben we op 1 gezet: de planner is er maar "slightly interested" in.
+- Personeelskost = het contractloon van iedereen op de loonlijst, ook tijdens verlof, plus de toeslagen voor nacht, Late en weekend (tabel 9.16). Een jaar = 13 × 4 weken. We toetsen tegen het budget van case B.
+- Het exacte model stopt zodra het bewezen binnen 0,5% van het optimum zit, zonder tijdslimiet. Zo geeft elke run dezelfde roosters. Enkel in de gewichtensweep geldt een limiet van 20 seconden per rooster.
+
+De volledige lijst staat in het blad `Assumptions` van de Excel.
+
+## Wat komt eruit?
+
+- Met dezelfde mensen en praktisch dezelfde kost doet het exacte model het veel beter dan de manuele methode. Het aandeel gewenste diensten stijgt van 42% naar 77%, en de ongewenste diensten dalen van 25% naar 4%.
+- Staffing: 134 roosterlijnen, 12 verpleegkundigen van C en D overgeplaatst naar A, een floating pool van 2 personen en 19 aanwervingen (14,25 FTE).
+- Personeelskost 5,31 M€ per jaar; 97,9% van de diensten is volledig gedekt.
+- Een extra punt tevredenheid voor de verpleegkundigen kost ongeveer 9,8 € per 4 weken. De grootste winst komt van een goed rooster, niet van extra mensen.
+- Of het rooster de gemiddelde vraag of de vraag van case C moet dekken, maakt weinig uit. Pas vanaf ongeveer 10% meer vraag lopen B en D vast.
