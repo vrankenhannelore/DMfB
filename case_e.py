@@ -748,6 +748,7 @@ class Rooster:
         self.maxw = int(I["max_werkdagen_week"])
         self.maxc = int(I.get("max_opeenvolgend") or 6)
         self.maxn = int(I["lit"].get("P30") or 0)
+        self.rust_na_nacht = int(I["lit"].get("P33") or 0)  # P33: vrije dagen na een nachtreeks (0 = geen regel)
         self.uren = np.array(list(I["betaalde_uren"]) + [0]).astype(int)
         self.eenh = (self.uren // 2).astype(int)
         self.type1 = np.array([n["type"] == 1 for n in verpl], dtype=bool)
@@ -1376,6 +1377,14 @@ class Rooster:
                     if begin < 0 and voor == 0:
                         continue
                     m += pulp.lpSum(X(i, dg, 2) for dg in range(max(0, begin), eind + 1)) <= self.maxn - voor
+            if self.rust_na_nacht:
+                # P33: na de laatste nacht van een reeks (nacht op dg, geen nacht op dg+1) zijn dg+1 .. dg+k vrij.
+                # dg+1 is al vrij door het verbod nacht -> vroeg/laat; hier dus dg+2 .. dg+k.
+                for dg in range(H - 1):
+                    for j in range(2, self.rust_na_nacht + 1):
+                        if dg + j < H:
+                            m += (X(i, dg, 2) - X(i, dg + 1, 2)
+                                  + pulp.lpSum(X(i, dg + j, s) for s in SHIFTS)) <= 1
             doel = float(self.doel_uren[i]) * (y[i] if i in y else 1)
             m += (pulp.lpSum(float(self.uren[s]) * X(i, dg, s) for dg in range(H) for s in SHIFTS)
                   - doel == dp[i] - dm[i])
@@ -1943,7 +1952,7 @@ def los_op():
         m = ro.marge
         print(f"  roster target R {ro.minr} (N {ro.aanwezig_min}, P {ro.P_plan}): margin {100 * m['marge']:.1f}% = "
               f"unplanned {100 * m['onvoorzien']:.1f}% + plannable {100 * m['planbaar']:.1f}% - already in roster "
-              f"{100 * m['zichtbaar']:.1f}%; max {ro.maxn or 'no limit'} nights in a row")
+              f"{100 * m['zichtbaar']:.1f}%; max {ro.maxn or 'no limit'} nights in a row; {ro.rust_na_nacht} days off after nights")
         uit = {}
         R0 = ro.startrooster(nachtgrens=False)
         uit[METHODEN[0]] = (R0, 0.0, "")
@@ -1959,7 +1968,9 @@ def los_op():
         beste_start = min((Ra, Rs), key=lambda R: ro.evalueer(R)["totaal"])
         try:
             Ri, status, ti, grens, _ = ro.ilp(ilp_tijd, start=beste_start, gap=gap)
-            if ro.is_haalbaar(Ri) and ro.evalueer(Ri)["totaal"] <= ro.evalueer(beste_start)["totaal"] + 1e-6:
+            # Met de rustregel (P33) volgen de heuristieken die regel niet: dan telt enkel of het ILP-rooster haalbaar is.
+            if ro.is_haalbaar(Ri) and (ro.rust_na_nacht or
+                                       ro.evalueer(Ri)["totaal"] <= ro.evalueer(beste_start)["totaal"] + 1e-6):
                 uit[METHODEN[4]] = (Ri, ti, status)
             else:
                 print(f"  ! ILP gave no better feasible roster (status: {status}); the best heuristic roster is used.")
