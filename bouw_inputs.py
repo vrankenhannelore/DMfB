@@ -153,7 +153,7 @@ def lees_literatuur():
 
 
 def schrijf_literatuur(wb, lit, loon_916, t1_ref):
-    """Sheet 'Literature buffers': parameters P1-P29 (yellow = may be changed), the requirements N, P, Q and X as
+    """Sheet 'Literature buffers': parameters P1-P32 (yellow = may be changed), the requirements N, P, Q and X as
     working Excel formulas, a summary per department against the budget, and the sources S1-S14."""
     ws = wb.create_sheet(BLAD["lit"])
     breedtes(ws, [8, 46, 13, 11, 11, 11, 10, 10, 11, 11, 10, 11, 10, 11, 11, 11, 10, 10, 10, 10])
@@ -189,6 +189,12 @@ def schrijf_literatuur(wb, lit, loon_916, t1_ref):
     ws[R("P12").replace("$", "")] = (f"={R('P3')}/{R('P1')}+{R('P4')}/{R('P1')}+{R('P5')}+{R('P6')}*{R('P7')}"
                                      f"+{R('P8')}/{R('P2')}+{R('P10')}*{R('P11')}/{R('P1')}")
     ws[R("P13").replace("$", "")] = f"=1/(1-{R('P12')})"
+    if "P31" in ref and "P32" in ref:
+        ws[R("P31").replace("$", "")] = f"={R('P5')}+{R('P6')}*{R('P7')}"
+        ws[R("P32").replace("$", "")] = (f"={R('P3')}/{R('P1')}+{R('P4')}/{R('P1')}+{R('P8')}/{R('P2')}"
+                                         f"+{R('P10')}*{R('P11')}/{R('P1')}")
+        for pid in ("P31", "P32"):
+            ws[R(pid).replace("$", "")].number_format = "0.0%"
 
     r = kopje(ws, r, LIT_KOP_EIS)
     ws.cell(r - 1, 3, "Three roundings, each needed for whole people: N = ROUNDUP(M); P = ROUNDUP(N x absence factor); "
@@ -353,6 +359,8 @@ def main():
         ("horizon_dagen", 28, "Table 9.20", "0"),
         ("max_werkdagen_week", 6, "Case, section 6.2", "0"),
         ("max_opeenvolgend", 6, "Course template", "0"),
+        ("rooster_marge", 1, "Group decision 9 Dec: lines and hires on P; the monthly roster plans N + the absence "
+                             "that is not yet blocked in it (sheet 'Literature buffers', P31-P32)", "0"),
         ("uren_per_fte_week", 40, "Full-time contract", "0"),
         ("weken_per_jaar", 52, "Case D", "0"),
     ]

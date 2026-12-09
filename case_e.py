@@ -47,8 +47,8 @@ BLAD = dict(overzicht="Overview", keuzes="Assumptions", herkomst="Inputs A-D", p
             e4="E4 Rosters", e5="E5-E6 Methods", e7="E7 Trade-offs", e8="E8 Demand",
             e9="E9 Sensitivity", lit="Literature buffers")
 INPUT_BLADEN = (BLAD["herkomst"], BLAD["param"], BLAD["lit"], BLAD["verpl"], BLAD["pref"])
-LIT_BRON = os.path.join(HIER, "bronbestanden", "CaseE_Input_Staffing_Buffers.xlsx")
-LIT_KOP_PAR = "Parameters of the literature-based buffers (P1-P29)"
+LIT_BRON = os.path.join(HIER, "bronbestanden", "CaseE_Input_Staffing_Buffers_v2.xlsx")
+LIT_KOP_PAR = "Parameters of the literature-based buffers (P1-P32)"
 LIT_KOP_EIS = "Requirements per department and shift"
 LIT_KOP_SAM = "Summary per department"
 LIT_KOP_BRON = "Sources"
@@ -60,10 +60,11 @@ PARAM_LABELS = dict(
     horizon_dagen="Days in the monthly roster",
     max_werkdagen_week="Max. working days per week",
     max_opeenvolgend="Max. consecutive working days",
+    rooster_marge="Roster target: N + margin for absence not yet in the roster (1 = yes, 0 = plan P)",
     uren_per_fte_week="Paid hours per FTE per week",
     weken_per_jaar="Weeks per year",
-    W_tekort="Shortage below scheduled P (per missing nurse)",
-    W_onder_N="Shortage below minimum present N (per missing nurse, on top of shortage below P)",
+    W_tekort="Shortage below roster target R (per missing nurse)",
+    W_onder_N="Shortage below minimum present N (per missing nurse, on top of shortage below R)",
     W_voorkeur="Nurse preferences (per aversion point)",
     W_overbezetting="Overstaffing (per nurse above requirement)",
     W_cyclisch="Deviation from cyclic roster (per day)",
@@ -151,7 +152,7 @@ def getal(v, standaard=None):
 
 
 STANDAARD = dict(t1_min_rooster=1, dagen_op=5, horizon_dagen=28, max_werkdagen_week=6,
-                 max_opeenvolgend=6, uren_per_fte_week=40, weken_per_jaar=52,
+                 max_opeenvolgend=6, rooster_marge=1, uren_per_fte_week=40, weken_per_jaar=52,
                  W_tekort=100, W_onder_N=1000, W_voorkeur=1, W_overbezetting=20, W_cyclisch=1, W_eerlijkheid=5,
                  P_kan_niet=10, P_geen_voorkeur=5, P_dag=1, drempel=10, P_substitutie=3, voorkeur_nieuw=5,
                  max_floating=0.02, overuren_factor=1.0, mip_gap=0.005, ilp_tijdslimiet=0,
@@ -244,11 +245,11 @@ def lees_inputs():
 
 
 LIT_NODIG = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P10", "P11", "P14", "P15", "P16", "P17", "P18", "P19",
-             "P20", "P21", "P22", "P23", "P24", "P25", "P26", "P27", "P28", "P29"]
+             "P20", "P21", "P22", "P23", "P24", "P25", "P26", "P27", "P28", "P29", "P30"]
 
 
 def lees_literatuur(I, wb):
-    """Leest blad 'Literature buffers': parameters P1-P29, ruwe piekvraag en uren per dienst, case D ter vergelijking."""
+    """Leest blad 'Literature buffers': parameters P1-P32, ruwe piekvraag en uren per dienst, case D ter vergelijking."""
     if BLAD["lit"] not in wb.sheetnames:
         raise InputFout(f"Sheet '{BLAD['lit']}' is missing in Case_E.xlsx. Run bouw_inputs.py first.")
     ws = wb[BLAD["lit"]]
@@ -291,6 +292,37 @@ def afwezigheid(L):
     """P12: totale afwezigheid als deel van de contracttijd (verlof, feestdagen, ziekte, opleiding, eindeloopbaan)."""
     return (L["P3"] / L["P1"] + L["P4"] / L["P1"] + L["P5"] + L["P6"] * L["P7"] + L["P8"] / L["P2"]
             + L["P10"] * L["P11"] / L["P1"])
+
+
+def roostermarge(I, verpl, L=None):
+    """Roosterdoel R (beslissing 9 dec): het maandrooster plant N + een marge voor de afwezigheid die nog NIET in
+    het rooster zichtbaar is, in plaats van P = N x 1/(1 - 23,9%). Anders telt het verlof dat al als dag met score
+    100 (tabel 9.20) uit het rooster is gehaald dubbel. Lijnen en aanwervingen blijven op P (x 1.314).
+    marge = onvoorziene afwezigheid (P31 = ziekte P5 + P6 x P7)
+          + max(0, planbare afwezigheid (P32 = verlof, feestdagen, opleiding, eindeloopbaan) - zichtbaar verlof)
+    zichtbaar verlof = verlofuren die het rooster al wegneemt / contracturen (zelfde maat als 'vakantie_uren';
+    nieuwe aanwervingen hebben nog geen verlof in het rooster en tellen mee met 0)."""
+    L = L or I["lit"]
+    onvoorzien = L["P5"] + L["P6"] * L["P7"]
+    planbaar = L["P3"] / L["P1"] + L["P4"] / L["P1"] + L["P8"] / L["P2"] + L["P10"] * L["P11"] / L["P1"]
+    H, u = int(I["horizon_dagen"]), float(I["betaalde_uren"][0])
+    contract = vakantie = 0.0
+    for n in verpl:
+        cu = n["rate"] * I["uren_per_fte_week"] * H / 7
+        vrij = int(np.asarray(n.get("verlof_plan", n["verlof"])).sum())
+        contract += cu
+        vakantie += max(0.0, cu - u * (H - vrij))
+    zichtbaar = vakantie / contract if contract else 0.0
+    marge = onvoorzien + max(0.0, planbaar - zichtbaar)
+    return dict(onvoorzien=onvoorzien, planbaar=planbaar, zichtbaar=zichtbaar, marge=marge, factor=1 / (1 - marge))
+
+
+def roosterdoel(I, P, N, verpl, L=None):
+    """Roosterdoel R per dienst = MIN(P, MAX(N, ROUNDUP(N x 1/(1 - marge)))); P als rooster_marge = 0."""
+    if not int(I.get("rooster_marge", 0) or 0):
+        return list(P)
+    f = roostermarge(I, verpl, L)["factor"]
+    return [min(int(p), max(int(n), naar_boven(n * f))) for p, n in zip(P, N)]
 
 
 def naar_boven(x):
@@ -707,12 +739,15 @@ class Rooster:
         self.W.update(gewichten or {})
         self.W.setdefault("W_kost", 0.0)
         self.W.setdefault("W_pat", 0.0)
-        self.minr = list(min_bezetting if min_bezetting is not None else I["eis"][d]["P"])
-        self.boven = list(self.minr)
         self.aanwezig_min = list(min_aanwezig if min_aanwezig is not None else I["eis"][d]["N"])
+        self.P_plan = list(min_bezetting if min_bezetting is not None else I["eis"][d]["P"])
+        self.marge = roostermarge(I, verpl)
+        self.minr = roosterdoel(I, self.P_plan, self.aanwezig_min, verpl)
+        self.boven = list(self.minr)
         self.t1min = int(I["t1_min_rooster"])
         self.maxw = int(I["max_werkdagen_week"])
         self.maxc = int(I.get("max_opeenvolgend") or 6)
+        self.maxn = int(I["lit"].get("P30") or 0)
         self.uren = np.array(list(I["betaalde_uren"]) + [0]).astype(int)
         self.eenh = (self.uren // 2).astype(int)
         self.type1 = np.array([n["type"] == 1 for n in verpl], dtype=bool)
@@ -754,11 +789,22 @@ class Rooster:
             while k < 7 and (6 - k) in pd_:
                 k += 1
             self.hist[i] = min(k, self.maxc)
+        self.hist_n = np.array([min(int(self.hist[i]), self.maxn) if (self.maxn and n["lijn"][1] == 2) else 0
+                                for i, n in enumerate(verpl)], dtype=int)
 
-    def startrooster(self):
-        """Cyclisch rooster van case D met enkel het verlof, de contractregels en de contracturen toegepast."""
+    def startrooster(self, nachtgrens=True):
+        """Cyclisch rooster van case D met enkel het verlof, de contractregels en de contracturen toegepast.
+        nachtgrens: knip nachten boven P30 op een rij weg (False = het zuivere cyclische rooster als vergelijking)."""
         R = self.cyc.copy()
         R[~np.take_along_axis(self.mag, R[:, :, None], 2)[:, :, 0]] = F
+        if self.maxn and nachtgrens:
+            for i in range(self.N):
+                reeks = int(self.hist_n[i])
+                for dag in range(self.H):
+                    reeks = reeks + 1 if R[i, dag] == 2 else 0
+                    if reeks > self.maxn:
+                        R[i, dag] = F
+                        reeks = 0
         return self.schrap_overuren(R)
 
     def schrap_overuren(self, R):
@@ -792,6 +838,22 @@ class Rooster:
             rechts += 1
             d += 1
         return links + 1 + rechts <= self.maxc
+
+    def nacht_ok(self, R, i, dag):
+        """Blijft de reeks nachtdiensten rond `dag` <= maxn (P30) als i op `dag` een nacht krijgt? (0 = geen grens)"""
+        if not self.maxn:
+            return True
+        links, d = 0, dag - 1
+        while d >= 0 and R[i, d] == 2:
+            links += 1
+            d -= 1
+        if d < 0:
+            links += self.hist_n[i]
+        rechts, d = 0, dag + 1
+        while d < self.H and R[i, d] == 2:
+            rechts += 1
+            d += 1
+        return links + 1 + rechts <= self.maxn
 
     def dekkingskost(self, c, c1, s):
         W = self.W
@@ -906,6 +968,8 @@ class Rooster:
             return False
         if s == 2 and dag < self.H - 1 and R[i, dag + 1] in (0, 1):
             return False
+        if s == 2 and not self.nacht_ok(R, i, dag):
+            return False
         return True
 
     def is_haalbaar(self, R):
@@ -922,9 +986,11 @@ class Rooster:
                 if (R[i, w:w + 7] != F).sum() > self.maxw:
                     return False
             reeks = self.hist[i]
+            nachten = self.hist_n[i]
             for dag in range(self.H):
                 reeks = reeks + 1 if R[i, dag] != F else 0
-                if reeks > self.maxc:
+                nachten = nachten + 1 if R[i, dag] == 2 else 0
+                if reeks > self.maxc or (self.maxn and nachten > self.maxn):
                     return False
         return True
 
@@ -980,13 +1046,14 @@ class Rooster:
                 dagkost[dg, o] = k
         HU = int(self.eenh.max()) * H + 1
         C = self.maxc + 1
-        V = np.full((2, self.maxw + 1, C, HU), np.inf)
-        V[0, 0, int(self.hist[i]), 0] = 0.0
+        PN = self.maxn if self.maxn else 1
+        V = np.full((PN + 1, self.maxw + 1, C, HU), np.inf)
+        V[int(self.hist_n[i]), 0, int(self.hist[i]), 0] = 0.0
         ouders = []
         for dg in range(H):
             Vn = np.full_like(V, np.inf)
             par = np.full(V.shape, -1, dtype=np.int32)
-            for p in (0, 1):
+            for p in range(PN + 1):
                 for k in range(self.maxw + 1):
                     for r in range(C):
                         rij = V[p, k, r]
@@ -995,13 +1062,15 @@ class Rooster:
                         kb = 0 if dg % 7 == 0 else k
                         for o in range(4):
                             c = dagkost[dg, o]
-                            if not np.isfinite(c) or (p == 1 and o in (0, 1)):
+                            if not np.isfinite(c) or (p >= 1 and dg > 0 and o in (0, 1)):
                                 continue
                             nk = kb + (o != F)
                             nr = r + 1 if o != F else 0
                             if nk > self.maxw or nr > self.maxc:
                                 continue
-                            np_ = 1 if o == 2 else 0
+                            np_ = (p + 1 if self.maxn else 1) if o == 2 else 0
+                            if np_ > PN:
+                                continue
                             u = self.eenh[o]
                             kand = np.full(HU, np.inf)
                             kand[u:] = rij[:HU - u] + c
@@ -1060,6 +1129,8 @@ class Rooster:
         if o in (0, 1) and dg > 0 and R[i, dg - 1] == 2:
             return False
         if o == 2 and dg < self.H - 1 and R[i, dg + 1] in (0, 1):
+            return False
+        if o == 2 and oud != 2 and not self.nacht_ok(R, i, dg):
             return False
         return True
 
@@ -1127,6 +1198,8 @@ class Rooster:
         doel = [float(x) for x in self.doel_uren]
         is1 = [int(x) for x in self.type1]
         hist = [int(x) for x in self.hist]
+        hist_n = [int(x) for x in self.hist_n]
+        maxn = self.maxn
         cnt_np, c1_np = self.tellingen(R0)
         cnt, c1 = cnt_np.tolist(), c1_np.tolist()
         uren = [sum(uren_s[o] for o in R[i]) for i in range(N)]
@@ -1147,6 +1220,20 @@ class Rooster:
                 d += 1
             return links + 1 + rechts <= maxc
 
+        def nacht_ok(i, dg):
+            rij = R[i]
+            links, d = 0, dg - 1
+            while d >= 0 and rij[d] == 2:
+                links += 1
+                d -= 1
+            if d < 0:
+                links += hist_n[i]
+            rechts, d = 0, dg + 1
+            while d < H and rij[d] == 2:
+                rechts += 1
+                d += 1
+            return links + 1 + rechts <= maxn
+
         def cel_ok(i, dg, o):
             if not mag[i][dg][o]:
                 return False
@@ -1159,6 +1246,8 @@ class Rooster:
                 if o < 2 and dg > 0 and rij[dg - 1] == 2:
                     return False
                 if o == 2 and dg < H - 1 and rij[dg + 1] < 2:
+                    return False
+                if o == 2 and maxn and rij[dg] != 2 and not nacht_ok(i, dg):
                     return False
             return True
 
@@ -1280,6 +1369,13 @@ class Rooster:
                     continue
                 m += (pulp.lpSum(X(i, dg, s) for dg in range(max(0, begin), eind + 1) for s in SHIFTS)
                       <= self.maxc - voor)
+            if self.maxn:
+                for eind in range(H):
+                    begin = eind - self.maxn
+                    voor = min(int(self.hist_n[i]), max(0, -begin))
+                    if begin < 0 and voor == 0:
+                        continue
+                    m += pulp.lpSum(X(i, dg, 2) for dg in range(max(0, begin), eind + 1)) <= self.maxn - voor
             doel = float(self.doel_uren[i]) * (y[i] if i in y else 1)
             m += (pulp.lpSum(float(self.uren[s]) * X(i, dg, s) for dg in range(H) for s in SHIFTS)
                   - doel == dp[i] - dm[i])
@@ -1586,7 +1682,7 @@ def gevoeligheid_onder_N(I, res, ilp_tijd, gap):
                             voorkeur=e["voorkeur"], afstand_pct=e["afstand_pct"], eerlijkheid=e["eerlijkheid"],
                             kost_jaar=e["kost"] * I["weken_per_jaar"] / 4))
             x = uit[-1]
-            print(f"  {d} {variant:40s} buffer used {x['buffer']:3d} below N {x['onder_N_diensten']} shifts/"
+            print(f"  {d} {variant:40s} margin used {x['buffer']:3d} below N {x['onder_N_diensten']} shifts/"
                   f"{x['onder_N_personen']} nurses aversion {x['voorkeur']:5.0f} cost {x['kost_jaar'] / 1e6:5.3f} M ({st})")
     return uit
 
@@ -1624,7 +1720,49 @@ LIT_SCENARIOS = [
     ("Absence factor 1.34: upper bound, NHS practice [S12]", dict(afwezigheidsfactor=1.34)),
     ("Handover 30 minutes instead of 20 [S10]", dict(P18=30)),
     ("Long-term sickness included, P6 = 1 [S2]", dict(P6=1)),
+    ("Fatigue fully counted in N, P17 = 1 [S8] [S9]", dict(P17=1)),
 ]
+
+
+def gevoeligheid_nachten(I, res, ilp_tijd, gap):
+    """E9: zelfde staffing, maandrooster (ILP) met maximum 2, 3 of 4 opeenvolgende nachten of geen grens (P30)."""
+    uit = []
+    basis = int(I["lit"].get("P30") or 0)
+    for mx in (2, 3, 4, 0):
+        I2 = dict(I, waarschuwingen=[], lit=dict(I["lit"], P30=mx))
+        for d in DEPTS:
+            ro = Rooster(I2, d, res["toew"][d]["actief"])
+            ilp_basis = res["rooster"][d]["uit"].get(METHODEN[4])
+            if mx == basis and ilp_basis is not None:
+                R, status = ilp_basis[0], ilp_basis[2]
+            else:
+                try:
+                    R, status, _, _, _ = ro.ilp(tijd_kort(ilp_tijd), gap=max(gap, 0.01))
+                except Exception as fout:
+                    print(f"  ! max nights = {mx} {d}: ILP failed ({fout}), heuristic used")
+                    R, _ = ro.automatisch(ro.verticaal())
+                    status = "heuristic"
+            e = ro.evalueer(R)
+            reeks = [0] * 8
+            for i in range(ro.N):
+                k = int(ro.hist_n[i]) if mx else 0
+                for dg in range(ro.H):
+                    if R[i, dg] == 2:
+                        k += 1
+                    else:
+                        if k:
+                            reeks[min(k, 7)] += 1
+                        k = 0
+                if k:
+                    reeks[min(k, 7)] += 1
+            langste = max([j for j in range(8) if reeks[j]] or [0])
+            uit.append(dict(maxn=mx, dept=d, status=status, langste=langste,
+                            reeksen_4plus=int(sum(reeks[4:])), **{k: e[k] for k in (
+                                "tekort", "tekort_t1", "onder_N_personen", "pct_gedekt", "sterke_aversie", "voorkeur",
+                                "afw_cyclisch", "afstand_pct", "eerlijkheid", "totaal")}))
+            print(f"  max nights = {mx or 'none'} {d}: below R {e['tekort']:3d} below N {e['onder_N_personen']:3d} "
+                  f"strong aversion {e['sterke_aversie']:3d} changes {e['afw_cyclisch']:4d} longest night run {langste}")
+    return uit
 
 
 def gevoeligheid_literatuur(I, res, ilp_tijd, gap):
@@ -1633,7 +1771,8 @@ def gevoeligheid_literatuur(I, res, ilp_tijd, gap):
     uit = []
     for naam, wijz in LIT_SCENARIOS:
         eis = literatuur_eis(I, wijz)
-        I2 = dict(I, waarschuwingen=[], eis=eis)
+        L = dict(I["lit"], **{k: v for k, v in wijz.items() if k.startswith("P")})
+        I2 = dict(I, waarschuwingen=[], eis=eis, lit=L)
         if wijz:
             lijnen = {d: roosterlijnen(I2, d) for d in DEPTS}
             toew, info = giano_alle(I2, {d: lijnen[d]["lijnen"] for d in DEPTS})
@@ -1667,7 +1806,7 @@ def gevoeligheid_literatuur(I, res, ilp_tijd, gap):
                             lijnkost=lijnkost_jaar(I, eis, d), budget=I["budget"][d], status=status, rekentijd=tt))
             x = uit[-1]
             print(f"  {naam[:44]:44s} {d}: P {x['eis_P']:8s} lines {x['lijnen']:3d} hires {x['aanw_n']:2d} pool {pool_n} "
-                  f"buffer used {x['tekort'] + x['tekort_t1']:3d} below N {x['onder_N_diensten']} shifts/{x['onder_N_personen']} nurses "
+                  f"margin used {x['tekort'] + x['tekort_t1']:3d} below N {x['onder_N_diensten']} shifts/{x['onder_N_personen']} nurses "
                   f"cost incl. pool {x['kost_pool_jaar'] / 1e6:5.2f} M ({x['kost_pool_jaar'] / x['budget']:.0%} of budget)")
     return uit
 
@@ -1799,8 +1938,14 @@ def los_op():
         print(f"\n=== Department {d} ===  {len(actief) - n_nieuw} current nurses ({len(t['in_'])} "
               f"transferred in), {n_nieuw} new hires ({sum(n['rate'] for n in actief if n['nieuw']):.2f} FTE)")
         ro = Rooster(I, d, actief)
+        res.setdefault("roosterdoel", {})[d] = dict(N=list(ro.aanwezig_min), P=list(ro.P_plan), R=list(ro.minr),
+                                                    **ro.marge)
+        m = ro.marge
+        print(f"  roster target R {ro.minr} (N {ro.aanwezig_min}, P {ro.P_plan}): margin {100 * m['marge']:.1f}% = "
+              f"unplanned {100 * m['onvoorzien']:.1f}% + plannable {100 * m['planbaar']:.1f}% - already in roster "
+              f"{100 * m['zichtbaar']:.1f}%; max {ro.maxn or 'no limit'} nights in a row")
         uit = {}
-        R0 = ro.startrooster()
+        R0 = ro.startrooster(nachtgrens=False)
         uit[METHODEN[0]] = (R0, 0.0, "")
         t0 = time.time()
         Rv = ro.verticaal()
@@ -1832,7 +1977,7 @@ def los_op():
             e = ro.evalueer(R)
             e.update(rekentijd=tt, info=info)
             res["verg"][(d, naam)] = e
-            print(f"  {naam:32s} penalty {e['totaal']:8.0f} | below P {e['tekort'] + e['tekort_t1']:3d} | "
+            print(f"  {naam:32s} penalty {e['totaal']:8.0f} | below R {e['tekort'] + e['tekort_t1']:3d} | "
                   f"below N {e['onder_N_diensten']}/{e['onder_N_personen']} | "
                   f"above min {e['boven_min']:4d} | aversion {e['voorkeur']:5.0f} | dist. cyclic {100 * e['afstand_pct']:4.1f}% | "
                   f"fairness {e['eerlijkheid']:5.1f} | cost {e['kost']:8.0f} | {tt:5.1f}s {info}")
@@ -1869,6 +2014,7 @@ def los_op():
                 rnd = random.Random(SEED + ord(d))
                 actief = [dict(n) for n in actief]
                 for n in actief:
+                    n["verlof_plan"] = n["verlof"]
                     v = n["verlof"].copy()
                     for dg in range(int(I["horizon_dagen"])):
                         if not v[dg] and rnd.random() < ziek:
@@ -1883,12 +2029,12 @@ def los_op():
                 R, _ = ro.automatisch(ro.verticaal())
                 status, tt = "heuristic", 0
             e = ro.evalueer(R)
-            res["vraag"].append(dict(scenario=naam, factor=f, ziek=ziek, dept=d, minr=minb, status=status, rekentijd=tt, **{
+            res["vraag"].append(dict(scenario=naam, factor=f, ziek=ziek, dept=d, minr=ro.minr, status=status, rekentijd=tt, **{
                 k: e[k] for k in ("tekort", "tekort_t1", "diensten_met_tekort", "onder_N_diensten", "onder_N_personen",
                                   "boven_min", "bezettingsgraad", "uren_onbenut",
                                   "kost_onbenut", "kost", "vt_per_dag", "gem_voorkeur_per_dag", "eerlijkheid", "afstand_pct",
                                   "uren_over")}))
-            print(f"  {naam:36s} {d}: scheduled {minb} shortage {e['tekort'] + e['tekort_t1']:3d} above min {e['boven_min']:4d} "
+            print(f"  {naam:36s} {d}: target R {ro.minr} below R {e['tekort'] + e['tekort_t1']:3d} above min {e['boven_min']:4d} "
                   f"unused {e['uren_onbenut']:6.0f} h  cost {e['kost']:8.0f}  ({tt:4.1f}s)")
 
     print("\n=== E9 sensitivity: literature buffer scenarios (new lines, Giano and exact rosters) ===")
@@ -1902,6 +2048,9 @@ def los_op():
                   f"pool {m['pool']} hires {m['aanw_n']} ({m['aanw_fte']:.2f} FTE) broken shift/day wishes "
                   f"{m['dienstwens_gebroken']}/{m['dagwens_gebroken']}")
     res["gevoelig_type1"] = gevoeligheid_type1(I, res, ilp_tijd, gap)
+
+    print("\n=== E9 sensitivity: maximum consecutive night shifts (P30) ===")
+    res["gevoelig_nachten"] = gevoeligheid_nachten(I, res, ilp_tijd, gap)
 
     print("\n=== E9 sensitivity: penalty below N (exact roster with and without) ===")
     res["gevoelig_onder_N"] = gevoeligheid_onder_N(I, res, ilp_tijd, gap)
