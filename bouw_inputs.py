@@ -1,18 +1,23 @@
-"""Step 0 of case E: collects all inputs (cases A-D and the case tables) in the input sheets of Case_E.xlsx.
+"""Step 0 of case E: collects all inputs (cases A-D, the case tables and the literature-based buffers) in the input sheets of Case_E.xlsx.
 
 Run:  python bouw_inputs.py
 """
 import os
 import re
+import subprocess
+import tempfile
 
 import openpyxl
+from openpyxl.styles import PatternFill
 
-from case_e import BLAD, DAGNAAM, DEPTS, INPUT_BLADEN, PARAM_LABELS
-from excel_export import DEC2, EUR, PCT0, VET, blad_kop, breedtes, kopje, tabel
+from case_e import (BLAD, DAGNAAM, DEPTS, INPUT_BLADEN, LIT_BRON, LIT_KOP_BRON, LIT_KOP_EIS, LIT_KOP_PAR, LIT_KOP_SAM,
+                    PARAM_LABELS, SHIFT_NAAM)
+from excel_export import DEC, DEC2, EUR, PCT, PCT0, VET, blad_kop, breedtes, kopje, tabel
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 BRON = os.path.join(HIER, "bronbestanden")
 DOEL = os.path.join(HIER, "Case_E.xlsx")
+GEEL = PatternFill("solid", fgColor="FFF2CC")
 
 
 def zoek_rij(ws, tekst, kolom=1):
@@ -61,17 +66,217 @@ def vertaal_stipulatie(tekst):
 
 
 def bron_abcd():
-    """Newest version of the case A-D workbook, also when it was downloaded again as 'Case_ABCD_v2_fixesC (1).xlsx'."""
-    kandidaten = [f for f in os.listdir(BRON) if re.fullmatch(r"Case_ABCD_v2_fixesC( \(\d+\))?\.xlsx", f)]
+    """Newest version of the case A-D workbook (CURRENTCase_ABCD.xlsx or Case_ABCD_v2_fixesC.xlsx, also as a '(1)' copy)."""
+    kandidaten = [f for f in os.listdir(BRON)
+                  if re.fullmatch(r"(CURRENTCase_ABCD|Case_ABCD_v2_fixesC)( \(\d+\))?\.xlsx", f)]
     if not kandidaten:
-        raise FileNotFoundError(f"Case_ABCD_v2_fixesC.xlsx not found in {BRON}.")
+        raise FileNotFoundError(f"CURRENTCase_ABCD.xlsx not found in {BRON}.")
     return os.path.join(BRON, max(kandidaten, key=lambda f: os.path.getmtime(os.path.join(BRON, f))))
+
+
+def zonder_cache(wv, wf):
+    """Number of formulas in the workbook that were saved without a calculated value."""
+    return sum(1 for ws in wf for rij in ws.iter_rows() for c in rij
+               if isinstance(c.value, str) and c.value.startswith("=") and wv[ws.title][c.coordinate].value is None)
+
+
+def herbereken(pad):
+    """Lets Excel recalculate a copy of the file (the source itself is opened read-only and not changed)."""
+    kopie = os.path.join(tempfile.mkdtemp(), "herberekend.xlsx")
+    script = ("$x = New-Object -ComObject Excel.Application; $x.Visible = $false; $x.DisplayAlerts = $false; "
+              f"try {{ $w = $x.Workbooks.Open('{pad}', 0, $true); $x.CalculateFull(); "
+              f"$w.SaveCopyAs('{kopie}'); $w.Close($false) }} finally {{ $x.Quit() }}")
+    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], check=True,
+                   capture_output=True, timeout=300)
+    if not os.path.exists(kopie):
+        raise RuntimeError(f"Excel could not recalculate {pad}; open it in Excel, save it and run again.")
+    return kopie
+
+
+def lees_literatuur():
+    """Reads the literature-based buffers (README, Parameters, Requirements, Sources) from the source file."""
+    if not os.path.exists(LIT_BRON):
+        raise FileNotFoundError(f"{LIT_BRON} not found.")
+    wv = openpyxl.load_workbook(LIT_BRON, data_only=True)
+    wf = openpyxl.load_workbook(LIT_BRON)
+    if zonder_cache(wv, wf):
+        print(f"{os.path.basename(LIT_BRON)} was saved without calculated values: recalculating a copy with Excel")
+        wv = openpyxl.load_workbook(herbereken(LIT_BRON), data_only=True)
+        if zonder_cache(wv, wf):
+            raise RuntimeError(f"{LIT_BRON} still has formulas without values after recalculation.")
+    pv, pf = wv["Parameters"], wf["Parameters"]
+    par = []
+    for r in range(1, pv.max_row + 1):
+        pid = pv.cell(r, 1).value
+        if isinstance(pid, str) and re.fullmatch(r"P\d+", pid.strip()):
+            vulling = pf.cell(r, 3).fill
+            geel = bool(vulling.fill_type) and str(vulling.fgColor.rgb).upper().endswith("FFF2CC")
+            formule = pf.cell(r, 3).value
+            par.append(dict(id=pid.strip(), label=pv.cell(r, 2).value, waarde=pv.cell(r, 3).value,
+                            eenheid=pv.cell(r, 4).value, bron=pv.cell(r, 5).value, noot=pv.cell(r, 6).value,
+                            geel=geel, formule=formule if isinstance(formule, str) and formule.startswith("=") else None))
+    rq = wv["Requirements"]
+    kol = {}
+    for r in range(1, 10):
+        for c in range(1, rq.max_column + 1):
+            v = rq.cell(r, c).value
+            if isinstance(v, str):
+                kol.setdefault(v.strip(), (r, c))
+    def k(start):
+        for naam, (_, c) in kol.items():
+            if naam.startswith(start):
+                return c
+        raise ValueError(f"Column '{start}' not found on sheet Requirements of {LIT_BRON}")
+    c_dept, c_shift, c_uren, c_piek = k("Dept"), k("Shift"), k("Hours"), k("Raw demand, peak day")
+    c_n, c_p, c_q, c_x = k("MINIMUM COVERAGE"), k("SCHEDULED per shift"), k("LINES"), k("Min. type-1 lines")
+    c_d = k("Case D scheduled")
+    eis = []
+    for r in range(1, rq.max_row + 1):
+        d, s = rq.cell(r, c_dept).value, rq.cell(r, c_shift).value
+        if d in DEPTS and s in SHIFT_NAAM and isinstance(rq.cell(r, c_uren).value, (int, float)):
+            eis.append(dict(dept=d, shift=s, uren=rq.cell(r, c_uren).value, piek=rq.cell(r, c_piek).value,
+                            case_d=rq.cell(r, c_d).value, N=rq.cell(r, c_n).value, P=rq.cell(r, c_p).value,
+                            Q=rq.cell(r, c_q).value, X=rq.cell(r, c_x).value))
+    assert len(eis) == 12, f"expected 12 rows (4 departments x 3 shifts) on sheet Requirements, found {len(eis)}"
+    rs = next(r for r in range(1, rq.max_row + 1)
+              if any(rq.cell(r, c).value == "Lines, Case D" for c in range(1, rq.max_column + 1)))
+    cs = next(c for c in range(1, rq.max_column + 1) if rq.cell(rs, c).value == "Lines, Case D")
+    lijnen_d = {rq.cell(r, 1).value: rq.cell(r, cs).value for r in range(rs + 1, rs + 5)}
+    bronnen = []
+    sv = wv["Sources"]
+    for r in range(1, sv.max_row + 1):
+        code = sv.cell(r, 1).value
+        if isinstance(code, str) and re.fullmatch(r"S\d+", code.strip()):
+            bronnen.append([code.strip()] + [sv.cell(r, c).value for c in (2, 3, 4)])
+    versie = wv["README"]["A2"].value
+    return dict(par=par, eis=eis, lijnen_d=lijnen_d, bronnen=bronnen, versie=versie)
+
+
+def schrijf_literatuur(wb, lit, loon_916, t1_ref):
+    """Sheet 'Literature buffers': parameters P1-P29 (yellow = may be changed), the requirements N, P, Q and X as
+    working Excel formulas, a summary per department against the budget, and the sources S1-S14."""
+    ws = wb.create_sheet(BLAD["lit"])
+    breedtes(ws, [8, 46, 13, 11, 11, 11, 10, 10, 11, 11, 10, 11, 10, 11, 11, 11, 10, 10, 10, 10])
+    r = blad_kop(ws, "Literature-based buffers (case E only)",
+                 f"Source: bronbestanden/{os.path.basename(LIT_BRON)} ({lit['versie']}). Yellow cells may be changed for "
+                 "sensitivity; run case_e.py again afterwards. The codes [S#] refer to the sources at the bottom.")
+    ws.cell(3, 1, "Replaces the 25% buffer of case D and the rounding of case C. Cases A-D are not changed.")
+    r = kopje(ws, r, LIT_KOP_PAR)
+    r0 = r
+    rows = []
+    for p in lit["par"]:
+        waarde = p["waarde"]
+        noot = p["noot"]
+        if p["id"] == "P10" and p["formule"]:
+            noot = f"{noot} ({p['formule'][1:]})"
+        rows.append([p["id"], p["label"], waarde, p["eenheid"], p["bron"], noot])
+    r = tabel(ws, r, ["ID", "Parameter", "Value", "Unit", "Source", "Note"], rows)
+    ref = {}
+    for i, p in enumerate(lit["par"]):
+        rr = r0 + 1 + i
+        ref[p["id"]] = f"$C${rr}"
+        c = ws.cell(rr, 3)
+        if p["geel"]:
+            c.fill = GEEL
+        eenheid = str(p["eenheid"] or "")
+        if eenheid.startswith("%"):
+            c.number_format = "0.0%"
+        elif "€" in eenheid:
+            c.number_format = EUR
+        elif p["id"] in ("P10", "P13"):
+            c.number_format = "0.000"
+    R = lambda pid: ref[pid]
+    ws[R("P12").replace("$", "")] = (f"={R('P3')}/{R('P1')}+{R('P4')}/{R('P1')}+{R('P5')}+{R('P6')}*{R('P7')}"
+                                     f"+{R('P8')}/{R('P2')}+{R('P10')}*{R('P11')}/{R('P1')}")
+    ws[R("P13").replace("$", "")] = f"=1/(1-{R('P12')})"
+
+    r = kopje(ws, r, LIT_KOP_EIS)
+    ws.cell(r - 1, 3, "Three roundings, each needed for whole people: N = ROUNDUP(M); P = ROUNDUP(N x absence factor); "
+                      "Q = ROUNDUP(7 x P / 5); X = ROUNDUP(7 x ROUNDUP(1 x absence factor) / 5).")
+    kop = ["Dept", "Shift", "Hours", "Raw demand, peak day (nurses)", "Risk: shift length", "Risk: time of day",
+           "Fatigue factor", "Handover factor", "Required on duty M (fractional)", "Minimum present N",
+           "Absence factor", "Scheduled per day P (coverage in the roster)", "Lines Q (5-day lines)",
+           "Min. type-1 lines X", "Type-1 lines used = MAX(X, ROUND(P19 x Q))", "Case D scheduled per day",
+           "Source file N", "Source file P", "Source file Q", "Source file X"]
+    r0 = r
+    rows = [[e["dept"], e["shift"], e["uren"], e["piek"]] + [None] * 11 + [e["case_d"], e["N"], e["P"], e["Q"], e["X"]]
+            for e in lit["eis"]]
+    r = tabel(ws, r, kop, rows + [[None, "Total"]],
+              fmt=[None, None, "0", "0.000", "0.000", "0.000", "0.000", "0.000", "0.000", "0", "0.000", "0", "0", "0",
+                   "0", "0", "0", "0", "0", "0"])
+    for i in range(len(rows)):
+        rr = r0 + 1 + i
+        f = {
+            5: f"=IF(C{rr}<=8,1,1+({R('P14')}-1)/2*(C{rr}-8))",
+            6: f'=IF(B{rr}="Late",{R("P15")},IF(B{rr}="Night",{R("P16")},1))',
+            7: f"=1+{R('P17')}*((E{rr}-1)+(F{rr}-1))",
+            8: f"=C{rr}/(C{rr}-{R('P18')}/60)",
+            9: f"=D{rr}*G{rr}*H{rr}",
+            10: f"=ROUNDUP(I{rr},0)",
+            11: f"={R('P13')}",
+            12: f"=ROUNDUP(J{rr}*K{rr},0)",
+            13: f"=ROUNDUP(7*L{rr}/5,0)",
+            14: f"=ROUNDUP(7*ROUNDUP({t1_ref}*K{rr},0)/5,0)",
+            15: f"=MAX(N{rr},ROUND({R('P19')}*M{rr},0))",
+        }
+        for c, v in f.items():
+            ws.cell(rr, c, v)
+    rt = r0 + 1 + len(rows)
+    for c in (10, 12, 13, 14, 15, 16, 17, 18, 19, 20):
+        kl = openpyxl.utils.get_column_letter(c)
+        cel = ws.cell(rt, c, f"=SUM({kl}{r0 + 1}:{kl}{rt - 1})")
+        cel.font = VET
+        cel.number_format = "0"
+    ws.cell(rt, 2).font = VET
+
+    r = kopje(ws, r, LIT_KOP_SAM)
+    r0s = r
+    srows = []
+    for i, d in enumerate(DEPTS):
+        a, b = r0 + 1 + 3 * i, r0 + 3 + 3 * i
+        e, l_, n = a, a + 1, a + 2
+        kost = (f"=(M{e}*{R('P22')}+M{l_}*{R('P23')}+M{n}*{R('P24')})*({R('P19')}+(1-{R('P19')})*{R('P20')})"
+                f"*5*(5+2*{R('P21')})/7*{R('P25')}")
+        srows.append([d, f"=SUM(M{a}:M{b})", lit["lijnen_d"][d], None, f"=SUM(O{a}:O{b})", f"=SUM(J{a}:J{b})",
+                      f"=SUM(L{a}:L{b})", kost, f"={R('P' + str(26 + i))}", None, None])
+    r = tabel(ws, r, ["Dept", "Lines, literature", "Lines, Case D", "Difference", "Type-1 lines", "Minimum present per day (N)",
+                      "Scheduled per day (P)", "Wage cost of the lines per year (€)", "Budget 2026, EWMA 66% (€)",
+                      "% of budget", "Budget left (€)"], srows + [["Total"]],
+              fmt=[None, "0", "0", "0", "0", "0", "0", EUR, EUR, PCT, EUR])
+    for i in range(len(DEPTS) + 1):
+        rr = r0s + 1 + i
+        if i == len(DEPTS):
+            for c in (2, 3, 4, 5, 6, 7, 8, 9, 11):
+                kl = openpyxl.utils.get_column_letter(c)
+                cel = ws.cell(rr, c, f"=SUM({kl}{r0s + 1}:{kl}{rr - 1})")
+                cel.font = VET
+                cel.number_format = ws.cell(rr - 1, c).number_format
+            ws.cell(rr, 1).font = VET
+        else:
+            ws.cell(rr, 4, f"=B{rr}-C{rr}")
+        ws.cell(rr, 10, f"=H{rr}/I{rr}").number_format = PCT
+        ws.cell(rr, 11, f"=I{rr}-H{rr}").number_format = EUR
+    ws.cell(r - 1, 1, "Wage cost of the lines = wage table 9.16 only (share of type 1 = P19, weekend premium P21), as in the "
+                      "source file; the realistic roster cost of case E is on sheets E1-E2 and E5.")
+    r += 1
+    loon_lit = {s: next(p["waarde"] for p in lit["par"] if p["id"] == pid) for s, pid in (("Early", "P22"), ("Late", "P23"),
+                                                                                       ("Night", "P24"))}
+    ws.cell(r - 1, 1, "Check: type-1 wages P22-P24 = table 9.16 (Early, Late x 6/8 of a 9-hour Late, Night): "
+                      + ", ".join(f"{s} {loon_lit[s]:.0f} / {loon_916[s]:.0f}" for s in loon_lit))
+    r += 1
+    r = kopje(ws, r, LIT_KOP_BRON)
+    tabel(ws, r, ["Code", "Reference", "Used for", "Link"], lit["bronnen"])
+    for rr in range(r + 1, r + 1 + len(lit["bronnen"])):
+        ws.row_dimensions[rr].height = 30
+        ws.cell(rr, 2).alignment = openpyxl.styles.Alignment(wrap_text=True, vertical="top")
+    return ws
 
 
 def main():
     ex = openpyxl.load_workbook(os.path.join(BRON, "Tables_exhibits.xlsx"), data_only=True)
     abc = openpyxl.load_workbook(bron_abcd(), data_only=True)
     cd = abc
+    lit = lees_literatuur()
 
     if os.path.exists(DOEL):
         wb = openpyxl.load_workbook(DOEL)
@@ -84,7 +289,9 @@ def main():
 
     ws = wb.create_sheet(BLAD["herkomst"])
     breedtes(ws, [14, 12, 12, 12, 12, 12, 12, 12, 12, 14])
-    r = blad_kop(ws, "Inputs from cases A-D", "Results of our earlier cases that case E builds on.")
+    r = blad_kop(ws, "Inputs from cases A-D",
+                 "Results of our earlier cases. Case E uses the literature-based buffers of sheet "
+                 f"'{BLAD['lit']}'; the case C and D tables below are only shown for comparison.")
 
     c_ov = abc["C_Overview"]
     r0 = zoek_rij(c_ov, "Staffing requirement (nurses per 3-hour block")
@@ -96,12 +303,12 @@ def main():
     b_ov = abc["B_Overview"]
     rb = zoek_rij(b_ov, "Proposed budget 2026")
     budget = {d: round(b_ov.cell(rb, 2 + i).value, 2) for i, d in enumerate(DEPTS)}
-    r = kopje(ws, r, "Case B: budget 2026 (60% with 90% certainty = 66% need)")
+    r = kopje(ws, r, "Case B: proposed budget 2026 (60% with 90% certainty), for comparison; case E uses the EWMA budget P26-P29")
     r = tabel(ws, r, ["Department", "Budget 2026"], [[d, budget[d]] for d in DEPTS], fmt=[None, EUR])
 
     rc = zoek_rij(c_ov, "Recommended: mix")
     minbez = {c_ov.cell(rc + 2 + i, 1).value: [c_ov.cell(rc + 2 + i, k).value for k in (2, 3, 4)] for i in range(4)}
-    r = kopje(ws, r, "Case C: minimum nurses per shift (Early 06-15, Late 15-21, Night 21-06)")
+    r = kopje(ws, r, "Case C: minimum nurses per shift (Early 06-15, Late 15-21, Night 21-06), for comparison")
     r = tabel(ws, r, ["Department", "Early", "Late", "Night"], [[d] + minbez[d] for d in DEPTS])
 
     vraag_c = {}
@@ -110,44 +317,37 @@ def main():
         rn = zoek_rij(cw, "Nurses")
         blok = [cw.cell(rn, k).value for k in range(2, 10)]
         vraag_c[d] = [max(blok[2:5]), max(blok[5:7]), max(blok[7], blok[0], blok[1])]
-        for v, m in zip(vraag_c[d], minbez[d]):
-            assert -(-v // 1) == m or abs(v - m) < 1e-9, f"unrounded demand case C {d} ({v}) does not match minimum {m}"
-    r = kopje(ws, r, "Case C: demand per shift before rounding (peak day)")
+        piek = [e["piek"] for e in lit["eis"] if e["dept"] == d]
+        assert all(abs(a - b) < 1e-3 for a, b in zip(vraag_c[d], piek)), \
+            f"peak demand of case C {d} ({vraag_c[d]}) does not match the literature file ({piek})"
+    r = kopje(ws, r, "Case C: demand per shift before rounding (peak day) = raw demand of the literature-based buffers")
     r = tabel(ws, r, ["Department", "Early", "Late", "Night"], [[d] + vraag_c[d] for d in DEPTS], fmt=[None] + [DEC2] * 3)
 
     di = cd["D_Inputs"]
-    buffer = di.cell(zoek_rij(di, "Availability buffer"), 2).value
     rr = zoek_rij(di, "Required nurses after buffer")
     cycbez = {di.cell(rr + 2 + i, 1).value: [di.cell(rr + 2 + i, k).value for k in (2, 3, 4)] for i in range(4)}
-    r = kopje(ws, r, "Case D: nurses per shift in the cyclic roster (minimum x 1.25, rounded twice)")
+    r = kopje(ws, r, "Case D: nurses per shift in the cyclic roster (minimum x 1.25, rounded twice), for comparison")
     r = tabel(ws, r, ["Department", "Early", "Late", "Night"], [[d] + cycbez[d] for d in DEPTS])
     bd = cd["D_Budget_2step"]
     s1 = [[bd.cell(rr, k).value for k in range(4, 10)] for rr in range(1, bd.max_row + 1) if bd.cell(rr, 1).value == "S1"]
-    r = kopje(ws, r, "Case D: roster lines with policy S1 (5 days on, 2 days off)")
+    r = kopje(ws, r, "Case D: roster lines with policy S1 (5 days on, 2 days off), for comparison")
     tabel(ws, r, ["Department", "Lines", "Type 1", "Type 2", "Cost per week", "Cost per year"], s1,
           fmt=[None, "0", "0", "0", EUR, EUR])
+    for rij in s1:
+        assert rij[1] == lit["lijnen_d"][rij[0]], f"case D lines {rij[0]}: {rij[1]} in case D, {lit['lijnen_d'][rij[0]]} in the literature file"
 
     ws = wb.create_sheet(BLAD["param"])
     breedtes(ws, [40, 12, 12, 12, 12, 12, 12, 12, 12, 12])
-    r = blad_kop(ws, "Parameters", "Values in column B can be changed; run case_e.py again afterwards.")
+    r = blad_kop(ws, "Parameters", "Values in column B can be changed; run case_e.py again afterwards. "
+                                   f"Staffing, wages and budget are on sheet '{BLAD['lit']}'.")
     r = kopje(ws, r, "Shifts (case C, scenario 6)")
     r_shift = r
     r = tabel(ws, r, ["Shift", "Start", "End", "Length (h)", "Paid hours", "FTE per 5-day line"],
               [["Early", "06:00", "15:00", 9, 8, None], ["Late", "15:00", "21:00", 6, 6, None],
                ["Night", "21:00", "06:00", 9, 8, None]], fmt=[None, None, None, "0", "0", DEC2])
 
-    r = kopje(ws, r, "Nurses per shift")
-    r_bez = r
-    rows = [[d] + minbez[d] + [None] * 3 + vraag_c[d] for d in DEPTS]
-    r = tabel(ws, r, ["Department", "Minimum Early", "Minimum Late", "Minimum Night", "Cyclic roster Early",
-                      "Cyclic roster Late", "Cyclic roster Night", "Demand Early", "Demand Late", "Demand Night"], rows,
-              fmt=[None, "0", "0", "0", "0", "0", "0"] + [DEC2] * 3)
-
     par = [
-        ("buffer", buffer, "Case D", PCT0),
-        ("eenmaal_afronden", 1, "Own choice: round up only at the end", "0"),
-        ("t1_min_rooster", 1, "Case, chapter 5", "0"),
-        ("t1_min_cyclisch", None, "Case D: 1 x (1 + buffer), rounded up", "0"),
+        ("t1_min_rooster", 1, "Case p. 19: at least one type 1 nurse on every shift, every day", "0"),
         ("dagen_op", 5, "Case D, policy S1", "0"),
         ("identiek_weekend", 0, "Case D, policy S1", "0"),
         ("horizon_dagen", 28, "Table 9.20", "0"),
@@ -155,10 +355,6 @@ def main():
         ("max_opeenvolgend", 6, "Course template", "0"),
         ("uren_per_fte_week", 40, "Full-time contract", "0"),
         ("weken_per_jaar", 52, "Case D", "0"),
-        ("weekendfactor", 1.35, "Table 9.16", DEC2),
-        ("factor_6u", None, "Paid hours Late / Early", DEC2),
-        ("loon_late9u_T1", None, "Table 9.16", EUR),
-        ("loon_late9u_T2", None, "Table 9.16", EUR),
     ]
     r = kopje(ws, r, "General parameters")
     r0 = r
@@ -167,16 +363,8 @@ def main():
     for i, (k, _, _, f) in enumerate(par):
         ref[k] = f"$B${r0 + 1 + i}"
         ws.cell(r0 + 1 + i, 2).number_format = f
-
     for i in range(3):
         ws.cell(r_shift + 1 + i, 6, f"=E{r_shift + 1 + i}*{ref['dagen_op']}/{ref['uren_per_fte_week']}")
-    for i in range(4):
-        rr = r_bez + 1 + i
-        for k in range(3):
-            minimum, vraag_kol = "BCD"[k], "HIJ"[k]
-            ws.cell(rr, 5 + k, f"=ROUNDUP(IF({ref['eenmaal_afronden']}=1,{vraag_kol}{rr},{minimum}{rr})*(1+{ref['buffer']}),0)")
-    ws[ref["t1_min_cyclisch"].replace("$", "")] = f"=ROUNDUP({ref['t1_min_rooster']}*(1+{ref['buffer']}),0)"
-    ws[ref["factor_6u"].replace("$", "")] = f"=E{r_shift + 2}/E{r_shift + 1}"
 
     w = ex["Exhibit 4"]
     rt = zoek_rij(w, "Table 9.16")
@@ -190,25 +378,13 @@ def main():
             typ = 2
         if s and "9-hr" in s:
             loon[(typ, s.split()[0])] = (w.cell(rr, 3).value, w.cell(rr, 4).value)
-    ws[ref["loon_late9u_T1"].replace("$", "")] = loon[(1, "Late")][0]
-    ws[ref["loon_late9u_T2"].replace("$", "")] = loon[(2, "Late")][0]
-    for (typ, naam), (wk, we) in loon.items():
-        assert abs(we - 1.35 * wk) < 1e-6, f"weekend factor does not hold for {typ} {naam}"
-    r = kopje(ws, r, "Wages per shift (table 9.16)")
-    r0 = r
-    lrows = [[typ, s, loon[(typ, s)][0] if s != "Late" else None, None] for typ in (1, 2) for s in ("Early", "Late", "Night")]
-    r = tabel(ws, r, ["Nurse type", "Shift", "Weekday", "Weekend"], lrows, fmt=["0", None, EUR, EUR])
-    for i, (typ, s, _, _) in enumerate(lrows):
-        rr = r0 + 1 + i
-        if s == "Late":
-            ws.cell(rr, 3).value = f"={ref['loon_late9u_T' + str(typ)]}*{ref['factor_6u']}"
-        ws.cell(rr, 4, f"=C{rr}*{ref['weekendfactor']}")
-
-    r = kopje(ws, r, "Budget (case B)")
-    r = tabel(ws, r, ["Department", "Budget 2026 (EUR)"], [[d, budget[d]] for d in DEPTS], fmt=[None, EUR])
+    loon_916 = {"Early": loon[(1, "Early")][0], "Late": loon[(1, "Late")][0] * 6 / 8, "Night": loon[(1, "Night")][0]}
+    for s, pid in (("Early", "P22"), ("Late", "P23"), ("Night", "P24")):
+        v = next(p["waarde"] for p in lit["par"] if p["id"] == pid)
+        assert abs(v - loon_916[s]) < 1e-6, f"wage {s} type 1: {v} in the literature file, {loon_916[s]} in table 9.16"
 
     r = kopje(ws, r, "Penalty weights (table 9.18)")
-    gew = [("W_tekort", 100, "Table 9.18"), ("W_voorkeur", 1, "Table 9.18 (score 1-9)"),
+    gew = [("W_tekort", 100, "Table 9.18"), ("W_onder_N", 1000, "Own choice: real shortage, avoided first"), ("W_voorkeur", 1, "Table 9.18 (score 1-9)"),
            ("W_overbezetting", 20, "Table 9.18"), ("W_cyclisch", 1, "Own choice ('to be decided')"),
            ("W_eerlijkheid", 5, "Table 9.18")]
     r = tabel(ws, r, ["Weight", "Value", "Source"], [[PARAM_LABELS[k], v, b] for k, v, b in gew], fmt=[None, "0"])
@@ -219,15 +395,14 @@ def main():
     r = tabel(ws, r, ["Parameter", "Value", "Source"], [[PARAM_LABELS[k], v, b] for k, v, b in gia], fmt=[None, "0"])
 
     r = kopje(ws, r, "Model settings")
-    fb = [("buffer_rooster", 0, "Feedback: no buffer in the monthly roster", PCT0),
-          ("herorient_diensten", 3, "Own choice: 3 shifts of 8 hours", "0"),
+    fb = [("herorient_diensten", 3, "Own choice: 3 shifts of 8 hours", "0"),
           ("herorient_productiviteit", 0.5, "Gnanlet & Gilland (2014)", PCT0),
           ("herorient_begeleiding", 0.25, "Own choice: guided by a type 1 colleague", PCT0),
           ("float_productiviteit", 0.75, "Prepared for case F (not used yet)", PCT0),
           ("max_floating", 0.02, "Feedback: about 2%", PCT0),
           ("overuren_factor", 1, "Own choice", DEC2),
           ("mip_gap", 0.005, "Feedback: 0.5%", "0.0%"),
-          ("ilp_tijdslimiet", 0, "Own choice", "0"),
+          ("ilp_tijdslimiet", 300, "Own choice: department D needs hours to reach the 0.5% gap; 300 s gives about 2%", "0"),
           ("sa_iteraties", 2000000, "Own choice", "#,##0"),
           ("sa_T0", 20, "Own choice", "0.0"),
           ("sa_Teind", 0.05, "Own choice", DEC2),
@@ -238,6 +413,8 @@ def main():
     for i, (_, _, _, f) in enumerate(fb):
         if f:
             ws.cell(r0 + 1 + i, 2).number_format = f
+
+    schrijf_literatuur(wb, lit, loon_916, f"'{BLAD['param']}'!{ref['t1_min_rooster']}")
 
     wsv = wb.create_sheet(BLAD["verpl"])
     breedtes(wsv, [12, 8, 11, 44, 20, 10, 10, 10, 10, 11, 14, 14] + [7] * 2)
@@ -281,6 +458,8 @@ def main():
         for j in range(len(kop1)):
             wsp.cell(rp - len(prows) - 3, 1 + j).font = VET
 
+    for blad in wb.worksheets:
+        blad.freeze_panes = None
     wb.calculation.fullCalcOnLoad = True
     wb.save(DOEL)
     print("Input sheets written to", DOEL)
