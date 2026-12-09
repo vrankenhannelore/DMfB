@@ -196,7 +196,7 @@ def schrijf_excel(res, pad):
         [BLAD["keuzes"], "Main assumptions and why we made them"],
         [BLAD["herkomst"], "Results of cases A-D used in case E"],
         [BLAD["param"], "Shifts, penalty weights and model settings"],
-        [BLAD["lit"], "Literature-based buffers: parameters P1-P32, requirements N, P, Q, X, wages, budget and sources S1-S15"],
+        [BLAD["lit"], "Literature-based buffers: parameters P1-P33, requirements N, P, Q, X, wages, budget and sources S1-S16"],
         [BLAD["verpl"], "Nurses per department with their contract rules (table 9.17)"],
         [BLAD["pref"], "Preference scores per nurse, day and shift (table 9.20)"],
         [BLAD["e0"], "Current 12-hour cyclic roster against its requirement"],
@@ -845,7 +845,7 @@ def keuzes(res):
         ("Demand", f"Case E uses literature-based buffers instead of the 25% buffer of case D and the rounding of case C (sheet '{BLAD['lit']}'): "
                    f"peak-day demand at 66%/55% [S1] x handover of {L['P18']:.0f} minutes [S10] "
                    f"= nurses on duty M; N = ROUNDUP(M) must be present ({aanw}).",
-         "Every buffer has a source (S1-S15); cases A-D stay as written."),
+         "Every buffer has a source (S1-S16); cases A-D stay as written."),
         ("Demand", f"Fatigue is NOT turned into extra nurses (P17 = {L['P17']:g}): the extra incident risk of long shifts [S8] and "
                    "nights [S9] is a risk, not extra work. It is handled by a roster rule instead (max. nights in a row, P30). "
                    "Counting it fully in N (P17 = 1) is an E9 scenario.",
@@ -891,9 +891,12 @@ def keuzes(res):
         ("Giano", "New hires: employment rate = remaining budget, rounded to 0.25 (at least 0.5); preference 5 for every shift.",
          "Section 6.4: new nurses are 'all equal and indifferent'."),
         ("Monthly roster", "28 days; hard rules: one shift per day, leave, contract rules, at most 6 working days per week and in a row, no Early or Late after a Night, "
-                           f"at most {int(L.get('P30') or 0)} Night shifts in a row (P30).",
+                           f"at most {int(L.get('P30') or 0)} Night shifts in a row (P30)"
+                           + (f"; at least {int(L.get('P33') or 0)} days off after a series of Night shifts (P33, exact ILP only)." if L.get('P33') else "."),
          "Section 6.2 and the course template. Night limit: incident risk rises 6%, 17% and 36% on the 2nd, 3rd and 4th night "
-         "in a row [S9]; HSE advises 2-3 nights in a row [S15]. E9 tests 2, 3, 4 and no limit."),
+         "in a row [S9]; HSE advises 2-3 nights in a row [S15]. E9 tests 2, 3, 4 and no limit. Rest after nights: HSE advises "
+         "at least 2 full days off after a night series [S15]; the Dutch Working Hours Act requires 46 hours [S16]. "
+         "Added after the group noticed 'nights - 1 day off - nights' patterns; the heuristics do not follow this rule."),
         ("Monthly roster", "Coverage target per shift = roster target R = MIN(P, MAX(N, ROUNDUP(N / (1 - margin)))). Margin = sickness (P31) + "
                            "the plannable absence (P32) that is not yet blocked as leave in this month's roster (new hires: none yet). "
                            "Every nurse above R counts as overstaffing.",
