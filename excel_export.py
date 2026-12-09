@@ -26,7 +26,7 @@ DEC2 = "0.00"
 NUM = "#,##0"
 
 M_CYC, M_VERT, M_AUTO, M_SA, M_ILP, M_ZA = METHODEN
-NOOT_BUFFER = ("Below P = buffer used, not a real shortage: the leave of this month (100-scores) comes on top of P, which already contains absence. New hires have no leave days, which is why A (most new hires) uses no buffer. A real shortage is a shift below the minimum present N.")
+NOOT_BUFFER = ("Below R = margin used, not a real shortage. The roster target R = N + a margin for sickness and for the leave that is not yet blocked in this month's roster (at most P); the lines and hires stay on P. A real shortage is a shift below the minimum present N.")
 BLAUW_LICHT, BLAUW, ORANJE_HEX = "9DC8F7", "257DE0", "F47230"
 
 
@@ -127,9 +127,9 @@ def schrijf_excel(res, pad):
             if (d, m) in V:
                 E5RIJ[(d, m)] = rr
                 rr += 1
-    E5KOL = ["Department", "Method", "Penalty cost", "Penalty vs exact ILP", "Buffer used (nurses below P)",
-             "Shortage of type 1", "Shifts below P", "Shifts below N (real shortage)", "Nurses missing below N",
-             "Overstaffing (nurses above requirement P)", "Coverage ratio",
+    E5KOL = ["Department", "Method", "Penalty cost", "Penalty vs exact ILP", "Margin used (nurses below roster target R)",
+             "Shortage of type 1", "Shifts below R", "Shifts below N (real shortage)", "Nurses missing below N",
+             "Overstaffing (nurses above roster target R)", "Coverage ratio",
              "Total aversion", "Average aversion per day", "Nurse satisfaction (points)", "Fairness (shifts off target)",
              "Max. deviation from target hours", "Unused hours", "Distance to cyclic roster", "Changed days",
              "Extra working days", "Removed working days", "Other shift", "Nurses without change",
@@ -157,7 +157,7 @@ def schrijf_excel(res, pad):
     r0 = r
     r = tabel(ws, r, ["Department", "Roster lines", "FTE budget", "FTE current staff", "Transferred in",
                       "Transferred out", "New hires", "New hires (FTE)", "Floating pool", "Penalty vertical method",
-                      "Penalty automatic", "Penalty simulated annealing", "Penalty exact ILP", "Buffer used (below P)",
+                      "Penalty automatic", "Penalty simulated annealing", "Penalty exact ILP", "Margin used (below roster target R)",
                       "Shifts below N (real shortage)", "Nurses missing below N", "Distance to cyclic roster",
                       "Unused hours (4 weeks)", "Roster cost per year", "Floating pool cost per year",
                       "Personnel cost incl. pool per year", "Share of budget (incl. pool)"],
@@ -196,7 +196,7 @@ def schrijf_excel(res, pad):
         [BLAD["keuzes"], "Main assumptions and why we made them"],
         [BLAD["herkomst"], "Results of cases A-D used in case E"],
         [BLAD["param"], "Shifts, penalty weights and model settings"],
-        [BLAD["lit"], "Literature-based buffers: parameters P1-P29, requirements N, P, Q, X, wages, budget and sources S1-S14"],
+        [BLAD["lit"], "Literature-based buffers: parameters P1-P32, requirements N, P, Q, X, wages, budget and sources S1-S15"],
         [BLAD["verpl"], "Nurses per department with their contract rules (table 9.17)"],
         [BLAD["pref"], "Preference scores per nurse, day and shift (table 9.20)"],
         [BLAD["e0"], "Current 12-hour cyclic roster against its requirement"],
@@ -289,6 +289,25 @@ def schrijf_excel(res, pad):
                       "contract wages of everyone on the payroll + allowances, with the real employment rates (E5). The "
                       "floating pool is on the payroll too, so its contract wages are added.")
     r += 1
+    rd = res.get("roosterdoel") or {}
+    if rd:
+        r = kopje(ws, r, "Roster target R of the monthly roster: N + margin for absence that is not yet in the roster")
+        rows = [[d, "/".join(map(str, rd[d]["N"])), "/".join(map(str, rd[d]["P"])), "/".join(map(str, rd[d]["R"])),
+                 rd[d]["onvoorzien"], rd[d]["planbaar"], rd[d]["zichtbaar"], None, None, int(I["lit"].get("P30") or 0)]
+                for d in DEPTS]
+        r0 = r
+        r = tabel(ws, r, ["Dept", "Present N (E/L/N)", "Lines and hires on P (E/L/N)", "Roster target R (E/L/N)",
+                          "Unplanned absence (P31)", "Plannable absence (P32)", "Leave already in the roster",
+                          "Margin", "Roster factor 1/(1 - margin)", "Max. nights in a row (P30)"], rows,
+                  fmt=[None, None, None, None, PCT, PCT, PCT, PCT, "0.000", "0"])
+        for i in range(len(DEPTS)):
+            rr = r0 + 1 + i
+            ws.cell(rr, 8, f"=E{rr}+MAX(0,F{rr}-G{rr})").number_format = PCT
+            ws.cell(rr, 9, f"=1/(1-H{rr})").number_format = "0.000"
+        ws.cell(r - 1, 1, "R = MIN(P, MAX(N, ROUNDUP(N x roster factor))). P = N x 1/(1 - all absence) would count the leave "
+                          "that is already blocked in this month's roster (100-scores) twice. Leave in the roster = leave hours "
+                          "that the roster already takes out / contract hours (new hires: none yet). Group decision 9 Dec.")
+        r += 1
     for d in DEPTS:
         t = res["toew"][d]
         r = kopje(ws, r, f"Department {d}")
@@ -437,9 +456,9 @@ def schrijf_excel(res, pad):
             e = V[(d, m)]
             rr = E5RIJ[(d, m)]
             L = lambda k: f"{KL[k]}{rr}"
-            tot = (f"={GEW['W_tekort']}*({L('Buffer used (nurses below P)')}+{L('Shortage of type 1')})"
+            tot = (f"={GEW['W_tekort']}*({L('Margin used (nurses below roster target R)')}+{L('Shortage of type 1')})"
                    f"+{GEW['W_onder_N']}*{L('Nurses missing below N')}"
-                   f"+{GEW['W_voorkeur']}*{L('Total aversion')}+{GEW['W_overbezetting']}*{L('Overstaffing (nurses above requirement P)')}"
+                   f"+{GEW['W_voorkeur']}*{L('Total aversion')}+{GEW['W_overbezetting']}*{L('Overstaffing (nurses above roster target R)')}"
                    f"+{GEW['W_cyclisch']}*{L('Changed days')}+{GEW['W_eerlijkheid']}*{L('Fairness (shifts off target)')}")
             pct = f"={L('Penalty cost')}/{KL['Penalty cost']}{E5RIJ[(d, M_ILP)]}-1" if (d, M_ILP) in E5RIJ else None
             rows.append([d, m, tot, pct, e["tekort"], e["tekort_t1"], e["diensten_met_tekort"],
@@ -618,7 +637,7 @@ def schrijf_vraag(wb, res):
     per = {}
     for v in res["vraag"]:
         per.setdefault(v["scenario"], {})[v["dept"]] = v
-    for titel, f in (("Buffer used per scenario (nurses below P, 28 days)", lambda v: v["tekort"] + v["tekort_t1"]),
+    for titel, f in (("Margin used per scenario (nurses below roster target R, 28 days)", lambda v: v["tekort"] + v["tekort_t1"]),
                       ("Real shortage per scenario: shifts below N (28 days)", lambda v: v["onder_N_diensten"]),
                       ("Real shortage per scenario: nurses missing below N (28 days)", lambda v: v["onder_N_personen"])):
         r = kopje(ws, r, titel)
@@ -637,8 +656,8 @@ def schrijf_vraag(wb, res):
              v["onder_N_personen"], v["boven_min"],
              v["bezettingsgraad"], v["uren_onbenut"], v["kost_onbenut"], v["kost"] * 13, v["gem_voorkeur_per_dag"],
              v["eerlijkheid"], v["afstand_pct"]] for v in res["vraag"]]
-    tabel(ws, r, ["Scenario", "Department", "Demand factor", "Scheduled P (E/L/N)", "Buffer used (below P)",
-                  "Shifts below P", "Shifts below N", "Nurses missing below N", "Nurses above requirement", "Coverage ratio", "Unused hours",
+    tabel(ws, r, ["Scenario", "Department", "Demand factor", "Roster target R (E/L/N)", "Margin used (below roster target R)",
+                  "Shifts below R", "Shifts below N", "Nurses missing below N", "Nurses above requirement", "Coverage ratio", "Unused hours",
                   "Cost of unused hours (4 weeks)", "Personnel cost per year", "Average aversion", "Fairness",
                   "Distance to cyclic roster"], rows,
           fmt=[None, None, PCT0, None, "0", "0", "0", "0", "0", PCT, NUM, EUR, EUR, DEC2, DEC, PCT])
@@ -741,7 +760,7 @@ def schrijf_gevoelig(wb, res):
                         + [x["kost_pool_jaar"] / x["budget"] for x in xs])
         r = tabel(ws, r, ["Scenario", "Absence factor", "Handover (min)", "Long-term sickness", "Present N per day",
                           "Scheduled P per day", "Lines A", "Lines B", "Lines C", "Lines D", "Lines total", "Type-1 lines",
-                          "New hires", "New hires (FTE)", "Floating pool", "Buffer used (below P)", "Shifts below N",
+                          "New hires", "New hires (FTE)", "Floating pool", "Margin used (below roster target R)", "Shifts below N",
                           "Nurses missing below N", "Wage cost of the lines per year", "Roster + pool cost per year",
                           "Budget (EWMA 66%)", "% of budget", "% of budget A", "% of budget B", "% of budget C",
                           "% of budget D"], rows,
@@ -751,7 +770,7 @@ def schrijf_gevoelig(wb, res):
         r += 1
         r = kopje(ws, r, "Literature buffer scenarios per department")
         r = tabel(ws, r, ["Scenario", "Department", "Scheduled P (E/L/N)", "Lines", "Type-1 lines", "New hires",
-                          "Transferred in", "Floating pool", "Buffer used (below P)", "Shifts below N", "Nurses missing below N",
+                          "Transferred in", "Floating pool", "Margin used (below roster target R)", "Shifts below N", "Nurses missing below N",
                           "Wage cost of the lines per year", "Roster cost per year", "Floating pool cost per year",
                           "Roster + pool cost per year", "Budget (EWMA 66%)", "% of budget", "ILP status"],
                   [[x["scenario"], x["dept"], x["eis_P"], x["lijnen"], x["T1"], x["aanw_n"], x["verhuisd"], x["pool_n"],
@@ -774,16 +793,29 @@ def schrijf_gevoelig(wb, res):
     r = kopje(ws, r, "Minimum type 1 nurses per shift in the monthly roster (same staffing, exact ILP)")
     rows = [[x["t1"], x["dept"], x["tekort"], x["tekort_t1"], x["pct_gedekt"], x["boven_min"], x["sterke_aversie"],
              x["voorkeur"], x["kost"] * 13] for x in res["gevoelig_type1"]]
-    r = tabel(ws, r, ["Type 1 per shift", "Department", "Buffer used (below P)", "Missing type 1", "Shifts fully covered",
+    r = tabel(ws, r, ["Type 1 per shift", "Department", "Margin used (below roster target R)", "Missing type 1", "Shifts fully covered",
                       "Nurses above requirement", "Shifts with strong aversion", "Total aversion", "Personnel cost per year"],
               rows, fmt=["0", None, "0", "0", PCT, "0", "0", NUM, EUR])
+    gn = res.get("gevoelig_nachten") or []
+    if gn:
+        r = kopje(ws, r, "Maximum Night shifts in a row (P30) in the monthly roster (same staffing, exact ILP)")
+        rows = [[x["maxn"] or "no limit", x["dept"], x["tekort"] + x["tekort_t1"], x["onder_N_personen"], x["pct_gedekt"],
+                 x["langste"], x["reeksen_4plus"], x["sterke_aversie"], x["voorkeur"], x["afstand_pct"], x["eerlijkheid"],
+                 x["status"]] for x in gn]
+        r = tabel(ws, r, ["Max. nights in a row", "Department", "Margin used (below roster target R)", "Nurses missing below N",
+                          "Shifts fully covered", "Longest night run", "Night runs of 4 or more", "Shifts with strong aversion",
+                          "Total aversion", "Distance to cyclic roster", "Fairness (shifts off target)", "ILP status"],
+                  rows, fmt=[None, None, "0", "0", PCT, "0", "0", "0", NUM, PCT, DEC, None])
+        ws.cell(r - 1, 1, "Incident risk on the 2nd, 3rd and 4th night in a row: +6%, +17%, +36% [S9]; HSE: 2-3 nights [S15]. "
+                          "The cyclic lines have 5 nights in a row, so a lower limit means more changes to the cyclic roster.")
+        r += 1
     on = res.get("gevoelig_onder_N") or []
     if on:
         r = kopje(ws, r, "Extra penalty per nurse below the minimum present N (same staffing, exact ILP with the same "
                          "time limit as E4)")
         rows = [[x["dept"], x["variant"], x["buffer"], x["onder_N_diensten"], x["onder_N_personen"], x["detail"],
                  x["voorkeur"], x["afstand_pct"], x["eerlijkheid"], x["kost_jaar"], x["status"]] for x in on]
-        tabel(ws, r, ["Department", "Variant", "Buffer used (below P)", "Shifts below N", "Nurses missing below N",
+        tabel(ws, r, ["Department", "Variant", "Margin used (below roster target R)", "Shifts below N", "Nurses missing below N",
                       "Shifts below N (day, shift, missing)", "Total aversion", "Distance to cyclic roster",
                       "Fairness (shifts off target)", "Personnel cost per year", "ILP status"],
               rows, fmt=[None, None, "0", "0", "0", None, NUM, PCT, DEC, EUR, None])
@@ -811,11 +843,15 @@ def keuzes(res):
         ("Data", "'No early shifts', 'Only late shifts' and 'No weekend shifts' are hard contract rules; 'Preference for ...' is a wish.",
          "A ban is part of the contract; wishes are already in the preference scores."),
         ("Demand", f"Case E uses literature-based buffers instead of the 25% buffer of case D and the rounding of case C (sheet '{BLAD['lit']}'): "
-                   f"peak-day demand at 66%/55% [S1] x fatigue (shift length [S8], time of day [S9]) x handover of {L['P18']:.0f} minutes [S10] "
+                   f"peak-day demand at 66%/55% [S1] x handover of {L['P18']:.0f} minutes [S10] "
                    f"= nurses on duty M; N = ROUNDUP(M) must be present ({aanw}).",
-         "Every buffer has a source (S1-S14); cases A-D stay as written."),
-        ("Demand", f"Scheduled per shift every day P = ROUNDUP(N x absence factor {factor:.3f}) ({sched}). P is the coverage "
-                   "requirement of the monthly roster; every nurse above P counts as overstaffing.",
+         "Every buffer has a source (S1-S15); cases A-D stay as written."),
+        ("Demand", f"Fatigue is NOT turned into extra nurses (P17 = {L['P17']:g}): the extra incident risk of long shifts [S8] and "
+                   "nights [S9] is a risk, not extra work. It is handled by a roster rule instead (max. nights in a row, P30). "
+                   "Counting it fully in N (P17 = 1) is an E9 scenario.",
+         "Group decision 9 Dec: no source turns a risk percentage into staff one-to-one."),
+        ("Demand", f"Scheduled per shift every day P = ROUNDUP(N x absence factor {factor:.3f}) ({sched}). P sets the lines (Q) "
+                   "and the hires, so the staffing covers all yearly absence.",
          f"Absence = {afwezigheid(L):.1%} of contract time: annual leave, public holidays, sickness < 1 year, training and "
          "end-of-career leave [S2]-[S7], [S14]; long-term sickness is not included (group decision). Benchmarks: NHS 22% [S12], RCN 27% [S13]."),
         ("Demand", f"Lines per shift Q = ROUNDUP(7 x P / 5): {n_lijnen} lines ({lijnen}) against {n_d:.0f} in case D.",
@@ -826,7 +862,7 @@ def keuzes(res):
         ("Hours", "A 9-hour shift pays 8 hours, a 6-hour Late shift 6 hours; a 5-day Late line is 0.75 FTE.",
          "Taken over from memo 2 and case D."),
         ("Hours", "Target hours per 4 weeks = employment rate x 160 hours, lower only when a nurse asks more days off than her contract gives. "
-                  "They are not lowered for absence: absence is already in P and Q.",
+                  "They are not lowered for absence: absence is already in the lines (Q) and in the roster target R.",
          f"Holiday in this month: {vak} of contract days, close to 1/12 (8.3%), so the month is representative."),
         ("Hours", "No overtime: nobody works more than the target hours (all methods and scenarios).",
          "Group decision; working fewer hours is allowed (unused hours) and costs fairness points."),
@@ -854,14 +890,20 @@ def keuzes(res):
          "Gnanlet & Gilland (2014), European Journal of Operational Research 238(1): lower productivity when nurses work in another unit. Shown separately in E3, not in the yearly cost."),
         ("Giano", "New hires: employment rate = remaining budget, rounded to 0.25 (at least 0.5); preference 5 for every shift.",
          "Section 6.4: new nurses are 'all equal and indifferent'."),
-        ("Monthly roster", "28 days; hard rules: one shift per day, leave, contract rules, at most 6 working days per week and in a row, no Early or Late after a Night.",
-         "Section 6.2 and the course template."),
-        ("Monthly roster", "A shift below P is reported as 'buffer used', not as a shortage: the leave of this month (100-scores) comes on top of P, "
-                           "which already contains absence. A real shortage is a shift below the minimum present N (number of shifts and missing nurses).",
-         "New hires have no leave days, so a department with many new hires (A) uses little or no buffer."),
+        ("Monthly roster", "28 days; hard rules: one shift per day, leave, contract rules, at most 6 working days per week and in a row, no Early or Late after a Night, "
+                           f"at most {int(L.get('P30') or 0)} Night shifts in a row (P30).",
+         "Section 6.2 and the course template. Night limit: incident risk rises 6%, 17% and 36% on the 2nd, 3rd and 4th night "
+         "in a row [S9]; HSE advises 2-3 nights in a row [S15]. E9 tests 2, 3, 4 and no limit."),
+        ("Monthly roster", "Coverage target per shift = roster target R = MIN(P, MAX(N, ROUNDUP(N / (1 - margin)))). Margin = sickness (P31) + "
+                           "the plannable absence (P32) that is not yet blocked as leave in this month's roster (new hires: none yet). "
+                           "Every nurse above R counts as overstaffing.",
+         "Group decision 9 Dec: planning P would count this month's leave (100-scores) twice. Lines and hires stay on P."),
+        ("Monthly roster", "A shift below R is reported as 'margin used', not as a shortage. A real shortage is a shift below the minimum "
+                           "present N (number of shifts and missing nurses).",
+         "The margin covers sickness on the day itself; below N patient care is at risk."),
         ("Monthly roster", f"Extra penalty of {g['W_onder_N']:.0f} per nurse below the minimum present N, on top of the "
-                           f"penalty of {g['W_tekort']:.0f} below P.",
-         "Own choice: a shift below N is a real shortage, below P only uses buffer. The higher penalty makes the model avoid "
+                           f"penalty of {g['W_tekort']:.0f} below R.",
+         "Own choice: a shift below N is a real shortage, below R only uses margin. The higher penalty makes the model avoid "
          "real shortages first (effect for B and D in E9)."),
         ("Monthly roster", f"Weights of table 9.18: shortage {g['W_tekort']:.0f}, preferences {g['W_voorkeur']:.0f} per point, overstaffing {g['W_overbezetting']:.0f}, fairness {g['W_eerlijkheid']:.0f}; cyclic roster {g['W_cyclisch']:.0f} per changed day.",
          "The weight of the cyclic roster is 'to be decided' in the case; the scheduler is only slightly interested in it."),
@@ -879,9 +921,10 @@ def keuzes(res):
         ("Scenarios", "E8: raw demand from -10% to +25% (requirements recalculated with the literature buffers), and 5% extra absence.",
          "Feedback: treat demand as fixed first, then show what happens when it changes."),
         ("Scenarios", "E9: literature buffer scenarios: absence factor 1.22 (NHS standard [S12]), 1.27 (RCN [S13]), " f"{factor:.3f} (base) and "
-                      "1.34 (NHS practice [S12]); handover 30 instead of 20 minutes [S10]; long-term sickness included (P6 = 1).",
+                      "1.34 (NHS practice [S12]); handover 30 instead of 20 minutes [S10]; long-term sickness included (P6 = 1); "
+                      "fatigue fully counted in N (P17 = 1).",
          "Each scenario gets new requirements, new lines, a new Giano assignment and an exact roster per department."),
-        ("Scenarios", "E9: Giano threshold 1-50, other penalties for wishes and 0-2 type 1 nurses per shift.",
+        ("Scenarios", "E9: Giano threshold 1-50, other penalties for wishes, 0-2 type 1 nurses per shift and 2, 3, 4 or no limit on nights in a row.",
          "These are our own choices, so we test whether the conclusions depend on them."),
     ]
     return [[i + 1] + list(k) for i, k in enumerate(K)]
