@@ -750,7 +750,7 @@ def schrijf_gevoelig(wb, res):
         for s in sc:
             xs = [x for x in lit if x["scenario"] == s]
             x0 = xs[0]
-            kost, bud = sum(x["kost_pool_jaar"] for x in xs), sum(x["budget"] for x in xs) + I.get("budget_reserve", 0)
+            kost, bud = sum(x["kost_pool_jaar"] for x in xs), sum(x["budget"] for x in xs) + res["I"].get("budget_reserve", 0)
             rows.append([s, x0["factor"], x0["overdracht"], "yes" if x0["langdurig"] else "no",
                          sum(x["N"] for x in xs), sum(x["P"] for x in xs)]
                         + [x["lijnen"] for x in xs] + [sum(x["lijnen"] for x in xs), sum(x["T1"] for x in xs),
