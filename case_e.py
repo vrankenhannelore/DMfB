@@ -1897,6 +1897,9 @@ def schrijf_inleverbestand(I, res, bron=INLEVER_BRON, doel=INLEVER_DOEL):
             ws.cell(12 + o + k, 2, int(I["max_opeenvolgend"]))
             ws.cell(20 + o + k, 1, 0)
             ws.cell(20 + o + k, 2, int(I["uren_per_fte_week"] * H / 7 / I["betaalde_uren"][0]))
+        maxn = int(I["lit"].get("P30") or 0)  # third shift type = Night: max nights in a row (P30)
+        if maxn:
+            ws.cell(14 + o, 2, min(maxn, int(I["max_opeenvolgend"])))
         ws.cell(27 + o, 1, "NO")
     for blad in wb.worksheets:
         blad.freeze_panes = None
