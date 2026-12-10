@@ -2110,8 +2110,9 @@ def main():
                 sys.exit(1)
     try:
         schrijf_inleverbestand(resultaten["I"], resultaten)
-        from maak_inleverbestand import maak
+        from maak_inleverbestand import maak, maak_sjabloon
         maak()  # template sheets + sheets with extra analyses, without Overview/Nurses/Preferences
+        maak_sjabloon()  # only the 16 template sheets, in the course's own file (Case E Output)
     except Exception as fout:
         print(f"  ! submission file not written: {fout}")
     print(f"\nDone in {resultaten['rekentijd']:.0f} s. Results are in {BESTAND}")

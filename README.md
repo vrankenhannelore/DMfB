@@ -13,8 +13,9 @@ We hebben alles in Python opgelost in plaats van met de C++-template van de curs
 | Bestand | Inhoud |
 |---|---|
 | `Case_E.xlsx` | Alle inputs en resultaten in één Excel (Engels). Begin bij het blad `Overview`. |
-| `Case_E_inleverbestand.xlsx` | **In te dienen Excel.** De 16 bladen van het invulbestand van de cursus (ingevuld met onze resultaten), gevolgd door enkel de bladen met extra analyses (Assumptions, Inputs A-D, Parameters, Literature buffers, E0-E9). Overview, Nurses en Preferences staan er niet in (zelfde info als de cursusbladen). |
-| `maak_inleverbestand.py` | Maakt dat bestand opnieuw uit `Case_E.xlsx` zonder het model opnieuw op te lossen: `python maak_inleverbestand.py`. `case_e.py` doet deze stap ook zelf op het einde. |
+| `Case_E_input_template.xlsx` | **In te dienen in de map "Case E Output".** Enkel de 16 bladen van het invulbestand van de cursus, in het eigen bestand van de cursus (formaat ongewijzigd, niets toegevoegd), zodat de simulator het kan lezen. |
+| `Case_E_inleverbestand.xlsx` | **Volledige resultaten (map "All Models", bron van data-appendix E).** De 16 bladen van het invulbestand van de cursus (ingevuld met onze resultaten), gevolgd door enkel de bladen met extra analyses (Assumptions, Inputs A-D, Parameters, Literature buffers, E0-E9). Overview, Nurses en Preferences staan er niet in (zelfde info als de cursusbladen). |
+| `maak_inleverbestand.py` | Maakt beide bestanden opnieuw uit `Case_E.xlsx` zonder het model opnieuw op te lossen: `python maak_inleverbestand.py`. `case_e.py` doet deze stap ook zelf op het einde. |
 | `Case_E_uitleg.pdf` | Uitleg bij de Excel. Let op: nog geschreven voor de oude buffer van 25%, nog niet bijgewerkt. |
 | `bouw_inputs.py` | Verzamelt de inputs uit de bronbestanden en zet ze in Excel. |
 | `case_e.py` | Het model zelf. |
@@ -78,7 +79,7 @@ Vanaf dan leest `case_e.py` enkel nog die Excel. Zo staat elke input op één zi
 - **E7 – Gewichtensweep** (`gewichtensweep`, `prijs_per_punt`, `kies_alternatieven`). 500 roosters met telkens andere gewichten voor kost, patiëntenzorg, voorkeuren en het cyclische rooster. Daaruit halen we wat een extra punt tevredenheid kost en vijf richtingen voor het management. De roosters worden bewaard in `e7_sweep_results.json`, samen met de roosterlijnen waarmee ze gemaakt zijn.
 - **E8 – Vraaggevoeligheid** (`vraag_scenario`). Wat gebeurt er met dezelfde staffing als de vraag stijgt of daalt?
 - **E9 – Gevoeligheid** (`gevoeligheid_literatuur`, `gevoeligheid_giano`, `gevoeligheid_type1`, `gevoeligheid_nachten`, `gevoeligheid_onder_N`). Eerst de scenario's voor de literatuurbuffers: afwezigheidsfactor 1,22 (NHS), 1,27 (RCN), 1,314 (basis) en 1,34 (NHS-praktijk), een overdracht van 30 minuten, langdurige ziekte meegeteld (P6 = 1) en vermoeidheid volledig in N (P17 = 1). Elk scenario doorloopt opnieuw lijnen, toewijzing en rooster. Daarna de gevoeligheid van onze eigen keuzes bij Giano, het type-1-minimum en het maximum aantal nachten na elkaar (2, 3, 4 of geen grens; `gevoeligheid_nachten`), en voor B en D het exacte rooster met en zonder de extra straf onder N.
-- **Inleverbestand** (`schrijf_inleverbestand` + `maak_inleverbestand.py`). Vult het invulbestand van de cursus met onze cyclische roosters, voorkeuren, regels en maandroosters en voegt daarna de bladen met extra analyses van `Case_E.xlsx` toe. `Case_E.xlsx` blijft het werkbestand van de code (invoer + alle resultaten).
+- **Inleverbestand** (`schrijf_inleverbestand` + `maak_inleverbestand.py`). Vult het invulbestand van de cursus met onze cyclische roosters, voorkeuren, regels en maandroosters en voegt daarna de bladen met extra analyses van `Case_E.xlsx` toe. `maak_sjabloon` schrijft daarnaast `Case_E_input_template.xlsx` met enkel de 16 cursusbladen. `Case_E.xlsx` blijft het werkbestand van de code (invoer + alle resultaten).
 - `los_op` voert alle stappen na elkaar uit; `main` start het geheel en schrijft de resultaten weg.
 
 ### 3. Resultaten wegschrijven (`excel_export.py`)

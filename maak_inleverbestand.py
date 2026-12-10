@@ -8,6 +8,9 @@ Result: Case_E_inleverbestand.xlsx =
 Left out because the template already holds the same information or because it is a summary only:
   Overview, Nurses (case table 9.17) and Preferences (= 'Case E Preferences DepX Output').
 
+Also writes Case_E_input_template.xlsx: ONLY the 16 template sheets, in the course's own file
+(same format, nothing added), for the "Case E Output" folder that the course simulator reads.
+
 Runs on the saved results, so the model is NOT solved again:
     python maak_inleverbestand.py
 case_e.py also calls this step at the end of every run.
@@ -22,6 +25,9 @@ from openpyxl.chart import Reference
 HIER = os.path.dirname(os.path.abspath(__file__))
 CASE_E = os.path.join(HIER, "Case_E.xlsx")
 INLEVER = os.path.join(HIER, "Case_E_inleverbestand.xlsx")
+# Course template as filled by the group (cases A-C), so the format is exactly the course's own.
+SJABLOON_BRON = os.path.join(HIER, "bronbestanden", "Case_E_input_ingevuld.xlsx")
+SJABLOON = os.path.join(HIER, "Case_E_input_template.xlsx")
 
 WEGLATEN = ("Overview", "Nurses", "Preferences")
 EXTRA_VOLGORDE = ("Assumptions", "Inputs A-D", "Parameters", "Literature buffers", "E0 Current roster",
@@ -125,9 +131,28 @@ def maak(case_e=CASE_E, inlever=INLEVER, doel=INLEVER):
     return doel
 
 
+def maak_sjabloon(inlever=INLEVER, bron=SJABLOON_BRON, doel=SJABLOON):
+    """Template-only file: the course template with the values of the 16 template sheets of the submission file."""
+    vol = openpyxl.load_workbook(inlever)
+    wb = openpyxl.load_workbook(bron)
+    for ws in wb.worksheets:
+        if ws.title not in vol.sheetnames:
+            raise ValueError(f"sheet '{ws.title}' of the template is missing in {inlever}")
+        v = vol[ws.title]
+        for r in range(1, max(ws.max_row, v.max_row) + 1):
+            for k in range(1, max(ws.max_column, v.max_column) + 1):
+                waarde = v.cell(r, k).value
+                if ws.cell(r, k).value != waarde:
+                    ws.cell(r, k).value = waarde
+    wb.save(doel)
+    print(f"  Template-only file: {doel} ({len(wb.sheetnames)} sheets)")
+    return doel
+
+
 if __name__ == "__main__":
     try:
         maak()
+        maak_sjabloon()
     except (ValueError, FileNotFoundError, PermissionError) as fout:
         print("ERROR:", fout)
         sys.exit(1)
