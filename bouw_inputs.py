@@ -246,7 +246,7 @@ def schrijf_literatuur(wb, lit, loon_916, t1_ref):
         srows.append([d, f"=SUM(M{a}:M{b})", lit["lijnen_d"][d], None, f"=SUM(O{a}:O{b})", f"=SUM(J{a}:J{b})",
                       f"=SUM(L{a}:L{b})", kost, f"={R('P' + str(26 + i))}", None, None])
     r = tabel(ws, r, ["Dept", "Lines, literature", "Lines, Case D", "Difference", "Type-1 lines", "Minimum present per day (N)",
-                      "Scheduled per day (P)", "Wage cost of the lines per year (€)", "Budget 2026, EWMA 66% (€)",
+                      "Scheduled per day (P)", "Wage cost of the lines per year (€)", "Budget 2026, case B (€)",
                       "% of budget", "Budget left (€)"], srows + [["Total"]],
               fmt=[None, "0", "0", "0", "0", "0", "0", EUR, EUR, PCT, EUR])
     for i in range(len(DEPTS) + 1):
@@ -254,7 +254,8 @@ def schrijf_literatuur(wb, lit, loon_916, t1_ref):
         if i == len(DEPTS):
             for c in (2, 3, 4, 5, 6, 7, 8, 9, 11):
                 kl = openpyxl.utils.get_column_letter(c)
-                cel = ws.cell(rr, c, f"=SUM({kl}{r0s + 1}:{kl}{rr - 1})")
+                reserve = f"+{R('P34')}" if (c == 9 and "P34" in ref) else ""  # total incl. central reserve
+                cel = ws.cell(rr, c, f"=SUM({kl}{r0s + 1}:{kl}{rr - 1}){reserve}")
                 cel.font = VET
                 cel.number_format = ws.cell(rr - 1, c).number_format
             ws.cell(rr, 1).font = VET
@@ -309,7 +310,7 @@ def main():
     b_ov = abc["B_Overview"]
     rb = zoek_rij(b_ov, "Proposed budget 2026")
     budget = {d: round(b_ov.cell(rb, 2 + i).value, 2) for i, d in enumerate(DEPTS)}
-    r = kopje(ws, r, "Case B: proposed budget 2026 (60% with 90% certainty), for comparison; case E uses the EWMA budget P26-P29")
+    r = kopje(ws, r, "Case B: proposed budget 2026 per department (66% need), used in case E as P26-P29; with the central reserve P34 the total is 60% with 90% certainty")
     r = tabel(ws, r, ["Department", "Budget 2026"], [[d, budget[d]] for d in DEPTS], fmt=[None, EUR])
 
     rc = zoek_rij(c_ov, "Recommended: mix")

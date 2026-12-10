@@ -112,7 +112,7 @@ Maakt in `Case_E.xlsx` een blad per stap (`E0 Current roster` tot `E9 Sensitivit
 **Doelfunctie en kost**
 - Bovenop de straf onder R (100) krijgt elke verpleegkundige onder N een extra straf van 1000 (eigen keuze). Zo vermijdt het model eerst echte tekorten en gebruikt het pas daarna marge.
 - Gewichten uit tabel 9.18: 100 per ontbrekende verpleegkundige (onder R), 1 per voorkeurpunt, 20 per verpleegkundige te veel, 5 per 8 uur afwijking van de doeluren. Het gewicht voor het cyclische rooster ("to be decided") hebben we op 1 gezet: de planner is er maar "slightly interested" in.
-- Personeelskost = het contractloon van iedereen op de loonlijst, ook tijdens verlof, plus de toeslagen voor nacht, Late en weekend (tabel 9.16), plus de kost van de floating pool. Een jaar = 13 × 4 weken. De Excel toetst tegen het budget uit het literatuurbestand (EWMA 66%, samen 8,04 M€); het rapport toetst tegen het budget van case B (8,07 M€).
+- Personeelskost = het contractloon van iedereen op de loonlijst, ook tijdens verlof, plus de toeslagen voor nacht, Late en weekend (tabel 9.16), plus de kost van de floating pool. Een jaar = 13 × 4 weken. De Excel en het rapport toetsen tegen het budget van case B: elk departement tegen zijn nood bij 66% (P26–P29), het ziekenhuis tegen het volledige budget met de centrale reserve (P34), samen € 8.066.139.
 - Het exacte model stopt binnen 0,5% van het optimum of na 300 seconden per rooster. Departement D haalt die 0,5% pas na uren; na 300 s zit het op ongeveer 2%. In E8 en E9 geldt hoogstens 30 seconden per rooster, in de gewichtensweep 20 seconden.
 
 De volledige lijst staat in het blad `Assumptions` van de Excel.
@@ -121,13 +121,13 @@ De volledige lijst staat in het blad `Assumptions` van de Excel.
 
 | Departement | Lijnen | Aanwervingen (FTE) | Pool | Roosterdoel R (E/L/N) | Gebruikte marge (onder R) | Onder N: diensten / verpleegkundigen | Kost incl. pool per jaar | % budget case B (€ 8.066.139) |
 |---|---|---|---|---|---|---|---|---|
-| A | 51 | 24 (19,00) | 0 | 12/13/9 | 0 | 0 / 0 | 2,04 M€ | |
-| B | 33 | 13 (9,75) | 1 | 8/8/5 | 0 | 0 / 0 | 1,31 M€ | |
-| C | 26 | 3 (2,25) | 1 | 7/7/4 | 3 | 0 / 0 | 1,16 M€ | |
-| D | 44 | 3 (2,25) | 0 | 10/10/8 | 19 | 2 / 2 | 1,69 M€ | |
-| Totaal | 154 | 43 (33,25) | 2 | | 22 | 2 / 2 | 6,20 M€ | 76,9% |
+| A | 51 | 24 (19,00) | 0 | 12/13/9 | 0 | 0 / 0 | 2,04 M€ | 85,2% |
+| B | 33 | 13 (9,75) | 1 | 8/8/5 | 0 | 0 / 0 | 1,31 M€ | 77,9% |
+| C | 26 | 3 (2,25) | 1 | 7/7/4 | 3 | 0 / 0 | 1,17 M€ | 83,4% |
+| D | 44 | 3 (2,25) | 0 | 10/10/8 | 19 | 2 / 2 | 1,69 M€ | 67,2% |
+| Totaal | 154 | 43 (33,25) | 2 | | 22 | 2 / 2 | 6,21 M€ | 77,0% |
 
-(Run van 9 december op branch `claude/project-thread-skrxi7`. De Excel toetst per departement nog tegen het EWMA-budget P26–P29 (samen 77,2%); het rapport toetst tegen het budget van case B.)
+(Finale run van 9 december, met de regel van 3 nachten en 2 vrije dagen na nachten. Departementen tegen hun eigen budget van case B, het totaal tegen € 8.066.139.)
 
 - Zonder vermoeidheid in N geven de literatuurbuffers 154 roosterlijnen (A 51, B 33, C 26, D 44), 10 meer dan de 144 van case D en 28 minder dan de 182 van de vorige versie. 4 verpleegkundigen worden overgeplaatst naar A; de floating pool is 2 personen.
 - Het maandrooster plant het roosterdoel R in plaats van P: de marge is 15,7% (D) tot 20,2% (A), want A heeft veel nieuwe aanwervingen zonder verlof in het rooster.

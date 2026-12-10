@@ -6,6 +6,7 @@ Shift codes in the code: 0 = Early, 1 = Late, 2 = Night, 3 = free.
 import math
 import os
 import random
+import re
 import sys
 import time
 
@@ -256,7 +257,7 @@ def lees_literatuur(I, wb):
     r = zoek_rij(ws, LIT_KOP_PAR) + 1
     I["lit"], I["lit_label"] = {}, {}
     rr = r + 1
-    while ws.cell(rr, 1).value:
+    while ws.cell(rr, 1).value and re.fullmatch(r"P\d+", str(ws.cell(rr, 1).value).strip()):
         pid = str(ws.cell(rr, 1).value).strip()
         I["lit"][pid] = getal(ws.cell(rr, 3).value)
         I["lit_label"][pid] = ws.cell(rr, 2).value
@@ -279,7 +280,8 @@ def lees_literatuur(I, wb):
     r = zoek_rij(ws, LIT_KOP_SAM) + 1
     I["lijnen_case_d"] = {ws.cell(r + 1 + i, 1).value: getal(ws.cell(r + 1 + i, 3).value) for i in range(4)}
     L = I["lit"]
-    I["budget"] = {d: L[f"P{26 + i}"] for i, d in enumerate(DEPTS)}
+    I["budget"] = {d: L[f"P{26 + i}"] for i, d in enumerate(DEPTS)}  # case B: 66% need per department
+    I["budget_reserve"] = L.get("P34") or 0.0  # case B: central reserve, not assigned to a department
     w1 = [L["P22"], L["P23"], L["P24"]]
     I["loon"] = {}
     for s in SHIFTS:
