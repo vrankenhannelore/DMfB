@@ -916,7 +916,7 @@ def keuzes(res):
          "Small moves that keep all hard rules; the best roster found is kept."),
         ("Methods", f"Exact ILP stops within {100 * I['mip_gap']:.1f}% of the optimum or after {int(I['ilp_tijdslimiet'])} s per roster "
                     "(extra rosters in E8 and E9: 30 s).",
-         "Feedback: optimality gap of 0.2 to 0.5%. With the larger staffing, department D needs hours to prove 0.5%; after 300 s the gap is about 2%."),
+         "Feedback: optimality gap of 0.2 to 0.5%. With the final staffing every department reaches 0.5% within 300 s (gaps 0.14-0.41%, E9 Sensitivity)."),
         ("Trade-offs", f"E7: {int(I['sweep_runs'])} rosters with random weights for cost, patient care, preferences and the cyclic roster; the model decides which new hires it uses.",
          "Feedback: vary the weights many times and show what a point of satisfaction costs."),
         ("Trade-offs", "Price of a point = slope of the efficient frontier (regression over the Pareto-efficient rosters without shortage).",
