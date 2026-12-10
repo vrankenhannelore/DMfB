@@ -874,7 +874,7 @@ class Rooster:
         return cnt, c1
 
     def kosten(self, R, gebruikt=None):
-        """REALISTISCHE personeelskost over de horizon (4 weken), feedback prof: iedereen op de loonlijst kost geld,..."""
+        """REALISTISCHE personeelskost over de horizon (4 weken): iedereen op de loonlijst kost geld,..."""
         g = np.ones(self.N, dtype=bool) if gebruikt is None else np.asarray(gebruikt, dtype=bool)
         uren = self.uren[R].sum(1)
         premie = np.take_along_axis(np.concatenate([self.premie[:, :, :3], np.zeros((self.N, self.H, 1))], 2),
@@ -1624,7 +1624,7 @@ def float_dienstkost(I, n):
 
 def pool_kost(I, pool):
     """Contractloon (4 weken) van verpleegkundigen in de floating pool: zij staan op de loonlijst
-    maar hebben geen lijn in een departement (geen ontslagen, feedback prof)."""
+    maar hebben geen lijn in een departement (geen ontslagen)."""
     H = int(I["horizon_dagen"])
     return float(sum(n["rate"] * I["uren_per_fte_week"] * H / 7 * I["loon"][(n["type"], 0)][0] / I["betaalde_uren"][0]
                      for n in pool))

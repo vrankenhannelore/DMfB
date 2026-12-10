@@ -66,11 +66,11 @@ def vertaal_stipulatie(tekst):
 
 
 def bron_abcd():
-    """Newest version of the case A-D workbook (CURRENTCase_ABCD.xlsx or Case_ABCD_v2_fixesC.xlsx, also as a '(1)' copy)."""
+    """Newest version of the case A-D workbook (Case_ABCD.xlsx, CURRENTCase_ABCD.xlsx or Case_ABCD_v2_fixesC.xlsx, also as a '(1)' copy)."""
     kandidaten = [f for f in os.listdir(BRON)
-                  if re.fullmatch(r"(CURRENTCase_ABCD|Case_ABCD_v2_fixesC)( \(\d+\))?\.xlsx", f)]
+                  if re.fullmatch(r"(Case_ABCD|CURRENTCase_ABCD|Case_ABCD_v2_fixesC)( \(\d+\))?\.xlsx", f)]
     if not kandidaten:
-        raise FileNotFoundError(f"CURRENTCase_ABCD.xlsx not found in {BRON}.")
+        raise FileNotFoundError(f"Case_ABCD.xlsx not found in {BRON}.")
     return os.path.join(BRON, max(kandidaten, key=lambda f: os.path.getmtime(os.path.join(BRON, f))))
 
 
@@ -301,7 +301,7 @@ def main():
                  f"'{BLAD['lit']}'; the case C and D tables below are only shown for comparison.")
 
     c_ov = abc["C_Overview"]
-    r0 = zoek_rij(c_ov, "Staffing requirement (nurses per 3-hour block")
+    r0 = zoek_rij(c_ov, "Staffing requirement (nurses per 3")
     blokken = [c_ov.cell(r0 + 1, k).value for k in range(2, 10)]
     vraag = [[c_ov.cell(r0 + 2 + i, 1).value] + [c_ov.cell(r0 + 2 + i, k).value for k in range(2, 11)] for i in range(4)]
     r = kopje(ws, r, "Case A: nurses needed per 3-hour block (peak day, service level 66%)")
