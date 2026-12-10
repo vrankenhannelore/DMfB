@@ -407,14 +407,14 @@ def main():
           ("herorient_productiviteit", 0.5, "Gnanlet & Gilland (2014)", PCT0),
           ("herorient_begeleiding", 0.25, "Own choice: guided by a type 1 colleague", PCT0),
           ("float_productiviteit", 0.75, "Used in case F (float unit, case_f.py), not in case E", PCT0),
-          ("max_floating", 0.02, "Feedback: about 2%", PCT0),
+          ("max_floating", 0.02, "Own choice: small floating pool (at most 2% of the nurses)", PCT0),
           ("overuren_factor", 1, "Own choice", DEC2),
-          ("mip_gap", 0.005, "Feedback: 0.5%", "0.0%"),
+          ("mip_gap", 0.005, "Own choice: gap of 0.5%", "0.0%"),
           ("ilp_tijdslimiet", 300, "Own choice: with the final staffing every department reaches the 0.5% gap within 300 s (0.14-0.41%, E9)", "0"),
           ("sa_iteraties", 2000000, "Own choice", "#,##0"),
           ("sa_T0", 20, "Own choice", "0.0"),
           ("sa_Teind", 0.05, "Own choice", DEC2),
-          ("sweep_runs", 500, "Feedback: many rosters", "0"),
+          ("sweep_runs", 500, "Own choice: many rosters for a stable trade-off curve", "0"),
           ("sweep_dept", "A", "Pilot department", None)]
     r0 = r
     tabel(ws, r, ["Parameter", "Value", "Source"], [[PARAM_LABELS[k], v, b] for k, v, b, _ in fb])

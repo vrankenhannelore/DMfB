@@ -867,13 +867,13 @@ def keuzes(res):
         ("Hours", "No overtime: nobody works more than the target hours (all methods and scenarios).",
          "Group decision; working fewer hours is allowed (unused hours) and costs fairness points."),
         ("Cost", "Personnel cost = contract wage of everyone on the payroll (also during leave) + allowances for nights, Late and weekends (table 9.16).",
-         "Feedback: people on leave also cost money. Year = 13 x 4 weeks."),
+         "People on leave also cost money. Year = 13 x 4 weeks."),
         ("Cost", f"Budget check against the EWMA budget of case B at 66% service level (P26-P29, total {sum(I['budget'].values()) / 1e6:.2f} M EUR).",
          "Links to the budget question of cases B and D; replaces the earlier budget at 60%."),
         ("Cost", "Wages per shift from P20-P24 (table 9.16): type 1 Early 160, Late 132, Night 216 EUR; type 2 = 75%; weekend x 1.35.",
          "Same wages as cases C and D."),
         ("Cost", "Nurses in the floating pool stay on the payroll: their contract wages are added to the personnel cost of their own department.",
-         "Feedback: nobody is dismissed; the pool is part of the real cost against the budget."),
+         "Nobody is dismissed; the pool is part of the real cost against the budget."),
         ("Roster lines", "Policy S1 of case D: 5 days on, 2 days off, no identical weekend. Step 1: exactly Q lines per shift, spread as evenly as "
                          "possible over the start days with at least P every day. Step 2: split over type 1 and 2 at the lowest wage cost, with the "
                          "same number of lines per start day; Mon-Fri lines go to type 2 for every type 2 nurse with 'no weekend shifts'.",
@@ -885,7 +885,7 @@ def keuzes(res):
                   "the fewest lines goes first (e.g. 'no weekend shifts': only Mon-Fri).",
          "Type 1 nurses are scarce and nights are the hardest to fill."),
         ("Giano", f"A nurse without a line in her own department is first transferred to an open line elsewhere; the floating pool stays below {100 * I['max_floating']:.0f}%.",
-         "Feedback: keep floating nurses to a minimum; a transfer saves a new hire."),
+         "Floating nurses are kept to a minimum; a transfer saves a new hire."),
         ("Giano", f"A transfer has a one-off reorientation cost = {int(I['herorient_diensten'])} shifts x 8 hours x [(1 - {I['herorient_productiviteit']:.2f}) x base hourly wage + {I['herorient_begeleiding']:.2f} x base hourly wage of type 1]: about 300 EUR for type 2 and 360 EUR for type 1.",
          "Gnanlet & Gilland (2014), European Journal of Operational Research 238(1): lower productivity when nurses work in another unit. Shown separately in E3, not in the yearly cost."),
         ("Giano", "New hires: employment rate = remaining budget, rounded to 0.25 (at least 0.5); preference 5 for every shift.",
@@ -916,13 +916,13 @@ def keuzes(res):
          "Small moves that keep all hard rules; the best roster found is kept."),
         ("Methods", f"Exact ILP stops within {100 * I['mip_gap']:.1f}% of the optimum or after {int(I['ilp_tijdslimiet'])} s per roster "
                     "(extra rosters in E8 and E9: 30 s).",
-         "Feedback: optimality gap of 0.2 to 0.5%. With the final staffing every department reaches 0.5% within 300 s (gaps 0.14-0.41%, E9 Sensitivity)."),
+         "Optimality gap of 0.5%. With the final staffing every department reaches 0.5% within 300 s (gaps 0.14-0.41%, E9 Sensitivity)."),
         ("Trade-offs", f"E7: {int(I['sweep_runs'])} rosters with random weights for cost, patient care, preferences and the cyclic roster; the model decides which new hires it uses.",
-         "Feedback: vary the weights many times and show what a point of satisfaction costs."),
+         "The weights are varied many times to show what a point of satisfaction costs."),
         ("Trade-offs", "Price of a point = slope of the efficient frontier (regression over the Pareto-efficient rosters without shortage).",
          "Only Pareto-efficient rosters are real choices."),
         ("Scenarios", "E8: raw demand from -10% to +25% (requirements recalculated with the literature buffers), and 5% extra absence.",
-         "Feedback: treat demand as fixed first, then show what happens when it changes."),
+         "Demand is treated as fixed first; E8 shows what happens when it changes."),
         ("Scenarios", "E9: literature buffer scenarios: absence factor 1.22 (NHS standard [S12]), 1.27 (RCN [S13]), " f"{factor:.3f} (base) and "
                       "1.34 (NHS practice [S12]); handover 30 instead of 20 minutes [S10]; long-term sickness included (P6 = 1); "
                       "fatigue fully counted in N (P17 = 1).",
