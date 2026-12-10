@@ -1590,7 +1590,7 @@ def kies_alternatieven(runs):
            ("Most patient satisfaction", max(P, key=lambda r: (r["boven_min"], -r["kost"]))),
            ("Most nurse satisfaction", max(P, key=lambda r: (r["vt"], -r["kost"]))),
            ("Closest to cyclic roster", min(P, key=lambda r: (r["afstand_pct"], r["kost"]))),
-           ("Balanced (recommended)", min(P, key=lambda r: math.sqrt(norm("kost", r, False) ** 2
+           ("Balanced", min(P, key=lambda r: math.sqrt(norm("kost", r, False) ** 2
                                                                      + norm("boven_min", r, True) ** 2
                                                                      + norm("vt", r, True) ** 2)))]
     return alt

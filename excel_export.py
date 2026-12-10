@@ -571,7 +571,7 @@ def schrijf_sweep(wb, res):
         ref = V.get((d, M_ILP))
         basis = []
         if ref:
-            basis = [["Base roster E4 (all new hires)", None, ref["kost"], ref["kost"] * 13,
+            basis = [["Base roster E4 (all new hires, recommended)", None, ref["kost"], ref["kost"] * 13,
                       sum(n["rate"] for n in res["toew"][d]["actief"] if n["nieuw"]), ref["tekort"] + ref["tekort_t1"],
                       ref["boven_min"], ref["vt"], ref["gem_voorkeur_per_dag"], ref["afstand_pct"], ref["uren_onbenut"],
                       ref["eerlijkheid"]]]
