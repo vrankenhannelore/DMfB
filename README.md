@@ -107,7 +107,7 @@ Maakt in `Case_E.xlsx` een blad per stap (`E0 Current roster` tot `E9 Sensitivit
 **Doelfunctie en kost**
 - Bovenop de straf onder P (100) krijgt elke verpleegkundige onder N een extra straf van 1000 (eigen keuze). Zo vermijdt het model eerst echte tekorten en gebruikt het pas daarna buffer.
 - Gewichten uit tabel 9.18: 100 per ontbrekende verpleegkundige (onder P), 1 per voorkeurpunt, 20 per verpleegkundige te veel, 5 per 8 uur afwijking van de doeluren. Het gewicht voor het cyclische rooster ("to be decided") hebben we op 1 gezet: de planner is er maar "slightly interested" in.
-- Personeelskost = het contractloon van iedereen op de loonlijst, ook tijdens verlof, plus de toeslagen voor nacht, Late en weekend (tabel 9.16), plus de kost van de floating pool. Een jaar = 13 × 4 weken. We toetsen tegen het budget uit het literatuurbestand (EWMA 66%, samen 8,04 M€).
+- Personeelskost = het contractloon van iedereen op de loonlijst, ook tijdens verlof, plus de toeslagen voor nacht, Late en weekend (tabel 9.16), plus de kost van de floating pool. Een jaar = 13 × 4 weken. We toetsen tegen het budget 2026 van case B uit `CURRENTCase_ABCD.xlsx` (60% met 90% zekerheid; A 2,39, B 1,68, C 1,40 en D 2,52 M€, samen 7,99 M€). Het EWMA-budget uit het literatuurbestand staat enkel nog ter vergelijking in de nota bij P26–P29.
 - Het exacte model stopt binnen 0,5% van het optimum of na 300 seconden per rooster. Departement D haalt die 0,5% pas na uren; na 300 s zit het op ongeveer 2%. In E8 en E9 geldt hoogstens 30 seconden per rooster, in de gewichtensweep 20 seconden.
 
 De volledige lijst staat in het blad `Assumptions` van de Excel.
@@ -116,14 +116,14 @@ De volledige lijst staat in het blad `Assumptions` van de Excel.
 
 | Departement | Lijnen | Aanwervingen (FTE) | Pool | Gebruikte buffer (onder P) | Onder N: diensten / verpleegkundigen | Kost incl. pool per jaar | % budget |
 |---|---|---|---|---|---|---|---|
-| A | 61 | 35 (30,00) | 0 | 0 | 0 / 0 | 2,44 M€ | 102,6% |
-| B | 40 | 18 (14,50) | 0 | 33 | 0 / 0 | 1,56 M€ | 94,3% |
-| C | 31 | 5 (3,75) | 1 | 0 | 0 / 0 | 1,32 M€ | 92,0% |
-| D | 50 | 11 (8,50) | 0 | 26 | 0 / 0 | 2,03 M€ | 79,4% |
-| Totaal | 182 | 69 (56,75) | 1 | 59 | 0 / 0 | 7,36 M€ | 91,6% |
+| A | 61 | 35 (30,00) | 0 | 0 | 0 / 0 | 2,45 M€ | 102,4% |
+| B | 40 | 18 (14,50) | 0 | 33 | 0 / 0 | 1,56 M€ | 92,7% |
+| C | 31 | 5 (3,75) | 1 | 0 | 0 / 0 | 1,32 M€ | 94,7% |
+| D | 50 | 11 (8,50) | 0 | 26 | 0 / 0 | 2,03 M€ | 80,7% |
+| Totaal | 182 | 69 (56,75) | 1 | 59 | 0 / 0 | 7,36 M€ | 92,1% |
 
 - De literatuurbuffers geven 182 roosterlijnen, 38 meer dan de 144 van case D. Er wordt niemand overgeplaatst; de floating pool is 1 persoon (0,7%).
-- Enkel A gaat over zijn budget (+2,6%), omdat het de meeste lijnen bijkrijgt. Samen blijven de vier departementen op 91,6% van het budget.
+- Enkel A gaat over zijn budget (+2,4%), omdat het de meeste lijnen bijkrijgt. Samen blijven de vier departementen op 92,1% van het budget.
 - Er zijn geen echte tekorten (onder N) meer. Zonder de extra straf onder N had B 2 diensten met 5 verpleegkundigen te weinig en D 1 dienst met 2 te weinig (E9). Met de straf verschuift het model die tekorten naar diensten die enkel buffer gebruiken: evenveel gebruikte buffer, bijna dezelfde voorkeuren en kost.
 - In E9 komt enkel de lage afwezigheidsfactor 1,22 (NHS) onder N: D heeft dan 2 diensten met 4 verpleegkundigen te weinig. Alle andere scenario's blijven boven N; een overdracht van 30 minuten laat D wel veel meer buffer gebruiken (61).
 - Een extra punt tevredenheid voor de verpleegkundigen kost ongeveer 1,3 € per 4 weken, een extra bezette dienst ongeveer 56 € (E7, departement A, R² = 0,68).

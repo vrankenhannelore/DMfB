@@ -152,7 +152,7 @@ def lees_literatuur():
     return dict(par=par, eis=eis, lijnen_d=lijnen_d, bronnen=bronnen, versie=versie)
 
 
-def schrijf_literatuur(wb, lit, loon_916, t1_ref):
+def schrijf_literatuur(wb, lit, loon_916, t1_ref, budget_b):
     """Sheet 'Literature buffers': parameters P1-P29 (yellow = may be changed), the requirements N, P, Q and X as
     working Excel formulas, a summary per department against the budget, and the sources S1-S14."""
     ws = wb.create_sheet(BLAD["lit"])
@@ -167,9 +167,16 @@ def schrijf_literatuur(wb, lit, loon_916, t1_ref):
     for p in lit["par"]:
         waarde = p["waarde"]
         noot = p["noot"]
+        label, bron = p["label"], p["bron"]
         if p["id"] == "P10" and p["formule"]:
             noot = f"{noot} ({p['formule'][1:]})"
-        rows.append([p["id"], p["label"], waarde, p["eenheid"], p["bron"], noot])
+        if p["id"] in ("P26", "P27", "P28", "P29"):
+            d = DEPTS[int(p["id"][1:]) - 26]
+            label = f"Budget 2026, department {d} (case B: 60% with 90% certainty)"
+            bron = f"Case B ({os.path.basename(bron_abcd())}, B_Overview 'Proposed budget 2026')"
+            noot = f"Replaces the EWMA budget of the literature file ({waarde:,.2f}); same as D_Inputs of cases A-D"
+            waarde = budget_b[d]
+        rows.append([p["id"], label, waarde, p["eenheid"], bron, noot])
     r = tabel(ws, r, ["ID", "Parameter", "Value", "Unit", "Source", "Note"], rows)
     ref = {}
     for i, p in enumerate(lit["par"]):
@@ -240,7 +247,7 @@ def schrijf_literatuur(wb, lit, loon_916, t1_ref):
         srows.append([d, f"=SUM(M{a}:M{b})", lit["lijnen_d"][d], None, f"=SUM(O{a}:O{b})", f"=SUM(J{a}:J{b})",
                       f"=SUM(L{a}:L{b})", kost, f"={R('P' + str(26 + i))}", None, None])
     r = tabel(ws, r, ["Dept", "Lines, literature", "Lines, Case D", "Difference", "Type-1 lines", "Minimum present per day (N)",
-                      "Scheduled per day (P)", "Wage cost of the lines per year (€)", "Budget 2026, EWMA 66% (€)",
+                      "Scheduled per day (P)", "Wage cost of the lines per year (€)", "Budget 2026, case B (€)",
                       "% of budget", "Budget left (€)"], srows + [["Total"]],
               fmt=[None, "0", "0", "0", "0", "0", "0", EUR, EUR, PCT, EUR])
     for i in range(len(DEPTS) + 1):
@@ -303,7 +310,7 @@ def main():
     b_ov = abc["B_Overview"]
     rb = zoek_rij(b_ov, "Proposed budget 2026")
     budget = {d: round(b_ov.cell(rb, 2 + i).value, 2) for i, d in enumerate(DEPTS)}
-    r = kopje(ws, r, "Case B: proposed budget 2026 (60% with 90% certainty), for comparison; case E uses the EWMA budget P26-P29")
+    r = kopje(ws, r, "Case B: proposed budget 2026 (60% with 90% certainty), used in case E (sheet Literature buffers, P26-P29)")
     r = tabel(ws, r, ["Department", "Budget 2026"], [[d, budget[d]] for d in DEPTS], fmt=[None, EUR])
 
     rc = zoek_rij(c_ov, "Recommended: mix")
@@ -414,7 +421,7 @@ def main():
         if f:
             ws.cell(r0 + 1 + i, 2).number_format = f
 
-    schrijf_literatuur(wb, lit, loon_916, f"'{BLAD['param']}'!{ref['t1_min_rooster']}")
+    schrijf_literatuur(wb, lit, loon_916, f"'{BLAD['param']}'!{ref['t1_min_rooster']}", budget)
 
     wsv = wb.create_sheet(BLAD["verpl"])
     breedtes(wsv, [12, 8, 11, 44, 20, 10, 10, 10, 10, 11, 14, 14] + [7] * 2)
