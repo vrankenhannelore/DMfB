@@ -6,6 +6,7 @@ Shift codes in the code: 0 = Early, 1 = Late, 2 = Night, 3 = free.
 import math
 import os
 import random
+import re
 import sys
 import time
 
@@ -256,7 +257,7 @@ def lees_literatuur(I, wb):
     r = zoek_rij(ws, LIT_KOP_PAR) + 1
     I["lit"], I["lit_label"] = {}, {}
     rr = r + 1
-    while ws.cell(rr, 1).value:
+    while ws.cell(rr, 1).value and re.fullmatch(r"P\d+", str(ws.cell(rr, 1).value).strip()):
         pid = str(ws.cell(rr, 1).value).strip()
         I["lit"][pid] = getal(ws.cell(rr, 3).value)
         I["lit_label"][pid] = ws.cell(rr, 2).value
@@ -279,7 +280,8 @@ def lees_literatuur(I, wb):
     r = zoek_rij(ws, LIT_KOP_SAM) + 1
     I["lijnen_case_d"] = {ws.cell(r + 1 + i, 1).value: getal(ws.cell(r + 1 + i, 3).value) for i in range(4)}
     L = I["lit"]
-    I["budget"] = {d: L[f"P{26 + i}"] for i, d in enumerate(DEPTS)}
+    I["budget"] = {d: L[f"P{26 + i}"] for i, d in enumerate(DEPTS)}  # case B: 66% need per department
+    I["budget_reserve"] = L.get("P34") or 0.0  # case B: central reserve, not assigned to a department
     w1 = [L["P22"], L["P23"], L["P24"]]
     I["loon"] = {}
     for s in SHIFTS:
@@ -748,6 +750,7 @@ class Rooster:
         self.maxw = int(I["max_werkdagen_week"])
         self.maxc = int(I.get("max_opeenvolgend") or 6)
         self.maxn = int(I["lit"].get("P30") or 0)
+        self.rust_na_nacht = int(I["lit"].get("P33") or 0)  # P33: vrije dagen na een nachtreeks (0 = geen regel)
         self.uren = np.array(list(I["betaalde_uren"]) + [0]).astype(int)
         self.eenh = (self.uren // 2).astype(int)
         self.type1 = np.array([n["type"] == 1 for n in verpl], dtype=bool)
@@ -871,7 +874,7 @@ class Rooster:
         return cnt, c1
 
     def kosten(self, R, gebruikt=None):
-        """REALISTISCHE personeelskost over de horizon (4 weken), feedback prof: iedereen op de loonlijst kost geld,..."""
+        """REALISTISCHE personeelskost over de horizon (4 weken): iedereen op de loonlijst kost geld,..."""
         g = np.ones(self.N, dtype=bool) if gebruikt is None else np.asarray(gebruikt, dtype=bool)
         uren = self.uren[R].sum(1)
         premie = np.take_along_axis(np.concatenate([self.premie[:, :, :3], np.zeros((self.N, self.H, 1))], 2),
@@ -1376,6 +1379,14 @@ class Rooster:
                     if begin < 0 and voor == 0:
                         continue
                     m += pulp.lpSum(X(i, dg, 2) for dg in range(max(0, begin), eind + 1)) <= self.maxn - voor
+            if self.rust_na_nacht:
+                # P33: na de laatste nacht van een reeks (nacht op dg, geen nacht op dg+1) zijn dg+1 .. dg+k vrij.
+                # dg+1 is al vrij door het verbod nacht -> vroeg/laat; hier dus dg+2 .. dg+k.
+                for dg in range(H - 1):
+                    for j in range(2, self.rust_na_nacht + 1):
+                        if dg + j < H:
+                            m += (X(i, dg, 2) - X(i, dg + 1, 2)
+                                  + pulp.lpSum(X(i, dg + j, s) for s in SHIFTS)) <= 1
             doel = float(self.doel_uren[i]) * (y[i] if i in y else 1)
             m += (pulp.lpSum(float(self.uren[s]) * X(i, dg, s) for dg in range(H) for s in SHIFTS)
                   - doel == dp[i] - dm[i])
@@ -1581,7 +1592,7 @@ def kies_alternatieven(runs):
            ("Most patient satisfaction", max(P, key=lambda r: (r["boven_min"], -r["kost"]))),
            ("Most nurse satisfaction", max(P, key=lambda r: (r["vt"], -r["kost"]))),
            ("Closest to cyclic roster", min(P, key=lambda r: (r["afstand_pct"], r["kost"]))),
-           ("Balanced (recommended)", min(P, key=lambda r: math.sqrt(norm("kost", r, False) ** 2
+           ("Balanced", min(P, key=lambda r: math.sqrt(norm("kost", r, False) ** 2
                                                                      + norm("boven_min", r, True) ** 2
                                                                      + norm("vt", r, True) ** 2)))]
     return alt
@@ -1613,7 +1624,7 @@ def float_dienstkost(I, n):
 
 def pool_kost(I, pool):
     """Contractloon (4 weken) van verpleegkundigen in de floating pool: zij staan op de loonlijst
-    maar hebben geen lijn in een departement (geen ontslagen, feedback prof)."""
+    maar hebben geen lijn in een departement (geen ontslagen)."""
     H = int(I["horizon_dagen"])
     return float(sum(n["rate"] * I["uren_per_fte_week"] * H / 7 * I["loon"][(n["type"], 0)][0] / I["betaalde_uren"][0]
                      for n in pool))
@@ -1888,6 +1899,9 @@ def schrijf_inleverbestand(I, res, bron=INLEVER_BRON, doel=INLEVER_DOEL):
             ws.cell(12 + o + k, 2, int(I["max_opeenvolgend"]))
             ws.cell(20 + o + k, 1, 0)
             ws.cell(20 + o + k, 2, int(I["uren_per_fte_week"] * H / 7 / I["betaalde_uren"][0]))
+        maxn = int(I["lit"].get("P30") or 0)  # third shift type = Night: max nights in a row (P30)
+        if maxn:
+            ws.cell(14 + o, 2, min(maxn, int(I["max_opeenvolgend"])))
         ws.cell(27 + o, 1, "NO")
     for blad in wb.worksheets:
         blad.freeze_panes = None
@@ -1943,7 +1957,7 @@ def los_op():
         m = ro.marge
         print(f"  roster target R {ro.minr} (N {ro.aanwezig_min}, P {ro.P_plan}): margin {100 * m['marge']:.1f}% = "
               f"unplanned {100 * m['onvoorzien']:.1f}% + plannable {100 * m['planbaar']:.1f}% - already in roster "
-              f"{100 * m['zichtbaar']:.1f}%; max {ro.maxn or 'no limit'} nights in a row")
+              f"{100 * m['zichtbaar']:.1f}%; max {ro.maxn or 'no limit'} nights in a row; {ro.rust_na_nacht} days off after nights")
         uit = {}
         R0 = ro.startrooster(nachtgrens=False)
         uit[METHODEN[0]] = (R0, 0.0, "")
@@ -1959,7 +1973,9 @@ def los_op():
         beste_start = min((Ra, Rs), key=lambda R: ro.evalueer(R)["totaal"])
         try:
             Ri, status, ti, grens, _ = ro.ilp(ilp_tijd, start=beste_start, gap=gap)
-            if ro.is_haalbaar(Ri) and ro.evalueer(Ri)["totaal"] <= ro.evalueer(beste_start)["totaal"] + 1e-6:
+            # Met de rustregel (P33) volgen de heuristieken die regel niet: dan telt enkel of het ILP-rooster haalbaar is.
+            if ro.is_haalbaar(Ri) and (ro.rust_na_nacht or
+                                       ro.evalueer(Ri)["totaal"] <= ro.evalueer(beste_start)["totaal"] + 1e-6):
                 uit[METHODEN[4]] = (Ri, ti, status)
             else:
                 print(f"  ! ILP gave no better feasible roster (status: {status}); the best heuristic roster is used.")
@@ -2099,6 +2115,9 @@ def main():
                 sys.exit(1)
     try:
         schrijf_inleverbestand(resultaten["I"], resultaten)
+        from maak_inleverbestand import maak, maak_sjabloon
+        maak()  # template sheets + sheets with extra analyses, without Overview/Nurses/Preferences
+        maak_sjabloon()  # only the 16 template sheets, in the course's own file (Case E Output)
     except Exception as fout:
         print(f"  ! submission file not written: {fout}")
     print(f"\nDone in {resultaten['rekentijd']:.0f} s. Results are in {BESTAND}")

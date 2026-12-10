@@ -116,6 +116,7 @@ def schrijf_excel(res, pad):
     LITREF = {lit.cell(rr, 1).value: f"{q(BLAD['lit'])}!$C${rr}" for rr in range(r_lit + 2, r_lit + 40)
               if isinstance(lit.cell(rr, 1).value, str) and lit.cell(rr, 1).value.startswith("P")}
     BUDGET = {d: LITREF[f"P{26 + i}"] for i, d in enumerate(DEPTS)}
+    RESERVE = f"+{LITREF['P34']}" if "P34" in LITREF else ""  # case B central reserve: only in the hospital total
     GEW = {k: f"{P}!$B${par_rij(PARAM_LABELS[k])}" for k in ("W_tekort", "W_onder_N", "W_voorkeur", "W_overbezetting", "W_cyclisch",
                                                              "W_eerlijkheid")}
 
@@ -134,7 +135,7 @@ def schrijf_excel(res, pad):
              "Max. deviation from target hours", "Unused hours", "Distance to cyclic roster", "Changed days",
              "Extra working days", "Removed working days", "Other shift", "Nurses without change",
              "Distance in staffing", "Shifts worked", "Contract wages (4 weeks)", "Allowances (4 weeks)",
-             "Overtime (4 weeks)", "Personnel cost (4 weeks)", "Personnel cost per year", "Budget (EWMA 66%)",
+             "Overtime (4 weeks)", "Personnel cost (4 weeks)", "Personnel cost per year", "Budget (case B)",
              "Share of budget", "Cost of unused hours (4 weeks)", "Wages of shifts worked (4 weeks)"]
     KL = {k: get_column_letter(j + 1) for j, k in enumerate(E5KOL)}
     E5 = q(BLAD["e5"])
@@ -180,7 +181,7 @@ def schrijf_excel(res, pad):
         c = ws.cell(rt, kol, f"=SUM({kl}{r0 + 1}:{kl}{rt - 1})")
         c.font = VET
         c.number_format = ws.cell(rt - 1, kol).number_format
-    ws.cell(rt, 22, f"=U{rt}/SUM({','.join(BUDGET[d] for d in DEPTS)})").number_format = PCT
+    ws.cell(rt, 22, f"=U{rt}/(SUM({','.join(BUDGET[d] for d in DEPTS)}){RESERVE})").number_format = PCT
     ws.cell(rt, 22).font = VET
     ws.cell(r - 1, 1, NOOT_BUFFER)
     r += 1
@@ -196,7 +197,7 @@ def schrijf_excel(res, pad):
         [BLAD["keuzes"], "Main assumptions and why we made them"],
         [BLAD["herkomst"], "Results of cases A-D used in case E"],
         [BLAD["param"], "Shifts, penalty weights and model settings"],
-        [BLAD["lit"], "Literature-based buffers: parameters P1-P32, requirements N, P, Q, X, wages, budget and sources S1-S15"],
+        [BLAD["lit"], "Literature-based buffers: parameters P1-P33, requirements N, P, Q, X, wages, budget and sources S1-S16"],
         [BLAD["verpl"], "Nurses per department with their contract rules (table 9.17)"],
         [BLAD["pref"], "Preference scores per nurse, day and shift (table 9.20)"],
         [BLAD["e0"], "Current 12-hour cyclic roster against its requirement"],
@@ -253,7 +254,7 @@ def schrijf_excel(res, pad):
     r = blad_kop(ws, "E1-E2 - Roster lines and FTE budget",
                  "Lines with literature-based buffers (policy S1: 5 days on, 2 days off) against case D, the cost against "
                  "the budget, and how Giano filled the FTE budget per type, shift and working days.")
-    r = kopje(ws, r, "Literature-based staffing against case D, and wage cost against the budget (EWMA 66%)")
+    r = kopje(ws, r, "Literature-based staffing against case D, and wage cost against the budget of case B")
     r0 = r
     rows = []
     for d in DEPTS:
@@ -267,7 +268,7 @@ def schrijf_excel(res, pad):
     r = tabel(ws, r, ["Dept", "Lines case D", "Lines literature", "Difference", "Type-1 lines",
                       "Present N (E/L/N)", "Scheduled P (E/L/N)", "New hires", "Floating pool",
                       "Wage cost of the lines per year", "Roster cost per year (E5, exact ILP)", "Floating pool cost per year",
-                      "Roster + pool cost per year", "Budget 2026 (EWMA 66%)", "Lines: % of budget",
+                      "Roster + pool cost per year", "Budget 2026 (case B)", "Lines: % of budget",
                       "Roster + pool: % of budget", "Roster + pool: budget left"], rows + [["Total"]],
               fmt=[None, "0", "0", "0", "0", None, None, "0", "0", EUR, EUR, EUR, EUR, EUR, PCT, PCT, EUR])
     for i in range(len(DEPTS) + 1):
@@ -276,7 +277,7 @@ def schrijf_excel(res, pad):
             ws.cell(rr, 1).font = VET
             for k in (2, 3, 4, 5, 8, 9, 10, 11, 12, 14):
                 kl = get_column_letter(k)
-                c = ws.cell(rr, k, f"=SUM({kl}{r0 + 1}:{kl}{rr - 1})")
+                c = ws.cell(rr, k, f"=SUM({kl}{r0 + 1}:{kl}{rr - 1})" + (RESERVE if k == 14 else ""))
                 c.font = VET
                 c.number_format = ws.cell(rr - 1, k).number_format
         else:
@@ -469,7 +470,7 @@ def schrijf_excel(res, pad):
                          e["kost_contract"], e["kost_premies"], e["kost_overuren"],
                          f"={L('Contract wages (4 weeks)')}+{L('Allowances (4 weeks)')}+{L('Overtime (4 weeks)')}",
                          f"={L('Personnel cost (4 weeks)')}*{WEKEN}/4", f"={BUDGET[d]}",
-                         f"={L('Personnel cost per year')}/{L('Budget (EWMA 66%)')}", e["kost_onbenut"], e["loonkost_diensten"]])
+                         f"={L('Personnel cost per year')}/{L('Budget (case B)')}", e["kost_onbenut"], e["loonkost_diensten"]])
     r = tabel(ws, E5_START, E5KOL, rows,
               fmt=[None, None, NUM, PCT, "0", "0", "0", "0", "0", "0", PCT, NUM, DEC2, NUM, DEC, DEC, NUM, PCT, "0", "0", "0", "0",
                    "0", PCT, "0", EUR, EUR, EUR, EUR, EUR, EUR, PCT, EUR, EUR])
@@ -571,7 +572,7 @@ def schrijf_sweep(wb, res):
         ref = V.get((d, M_ILP))
         basis = []
         if ref:
-            basis = [["Base roster E4 (all new hires)", None, ref["kost"], ref["kost"] * 13,
+            basis = [["Base roster E4 (all new hires, recommended)", None, ref["kost"], ref["kost"] * 13,
                       sum(n["rate"] for n in res["toew"][d]["actief"] if n["nieuw"]), ref["tekort"] + ref["tekort_t1"],
                       ref["boven_min"], ref["vt"], ref["gem_voorkeur_per_dag"], ref["afstand_pct"], ref["uren_onbenut"],
                       ref["eerlijkheid"]]]
@@ -749,7 +750,7 @@ def schrijf_gevoelig(wb, res):
         for s in sc:
             xs = [x for x in lit if x["scenario"] == s]
             x0 = xs[0]
-            kost, bud = sum(x["kost_pool_jaar"] for x in xs), sum(x["budget"] for x in xs)
+            kost, bud = sum(x["kost_pool_jaar"] for x in xs), sum(x["budget"] for x in xs) + res["I"].get("budget_reserve", 0)
             rows.append([s, x0["factor"], x0["overdracht"], "yes" if x0["langdurig"] else "no",
                          sum(x["N"] for x in xs), sum(x["P"] for x in xs)]
                         + [x["lijnen"] for x in xs] + [sum(x["lijnen"] for x in xs), sum(x["T1"] for x in xs),
@@ -762,7 +763,7 @@ def schrijf_gevoelig(wb, res):
                           "Scheduled P per day", "Lines A", "Lines B", "Lines C", "Lines D", "Lines total", "Type-1 lines",
                           "New hires", "New hires (FTE)", "Floating pool", "Margin used (below roster target R)", "Shifts below N",
                           "Nurses missing below N", "Wage cost of the lines per year", "Roster + pool cost per year",
-                          "Budget (EWMA 66%)", "% of budget", "% of budget A", "% of budget B", "% of budget C",
+                          "Budget (case B)", "% of budget", "% of budget A", "% of budget B", "% of budget C",
                           "% of budget D"], rows,
                   fmt=[None, "0.000", "0", None, "0", "0", "0", "0", "0", "0", "0", "0", "0", DEC2, "0", "0", "0", "0",
                        EUR, EUR, EUR, PCT, PCT, PCT, PCT, PCT])
@@ -772,7 +773,7 @@ def schrijf_gevoelig(wb, res):
         r = tabel(ws, r, ["Scenario", "Department", "Scheduled P (E/L/N)", "Lines", "Type-1 lines", "New hires",
                           "Transferred in", "Floating pool", "Margin used (below roster target R)", "Shifts below N", "Nurses missing below N",
                           "Wage cost of the lines per year", "Roster cost per year", "Floating pool cost per year",
-                          "Roster + pool cost per year", "Budget (EWMA 66%)", "% of budget", "ILP status"],
+                          "Roster + pool cost per year", "Budget (case B)", "% of budget", "ILP status"],
                   [[x["scenario"], x["dept"], x["eis_P"], x["lijnen"], x["T1"], x["aanw_n"], x["verhuisd"], x["pool_n"],
                     x["tekort"] + x["tekort_t1"], x["onder_N_diensten"], x["onder_N_personen"], x["lijnkost"], x["kost_jaar"],
                     x["pool_jaar"], x["kost_pool_jaar"], x["budget"], x["kost_pool_jaar"] / x["budget"], x["status"]]
@@ -845,7 +846,7 @@ def keuzes(res):
         ("Demand", f"Case E uses literature-based buffers instead of the 25% buffer of case D and the rounding of case C (sheet '{BLAD['lit']}'): "
                    f"peak-day demand at 66%/55% [S1] x handover of {L['P18']:.0f} minutes [S10] "
                    f"= nurses on duty M; N = ROUNDUP(M) must be present ({aanw}).",
-         "Every buffer has a source (S1-S15); cases A-D stay as written."),
+         "Every buffer has a source (S1-S16); cases A-D stay as written."),
         ("Demand", f"Fatigue is NOT turned into extra nurses (P17 = {L['P17']:g}): the extra incident risk of long shifts [S8] and "
                    "nights [S9] is a risk, not extra work. It is handled by a roster rule instead (max. nights in a row, P30). "
                    "Counting it fully in N (P17 = 1) is an E9 scenario.",
@@ -867,13 +868,14 @@ def keuzes(res):
         ("Hours", "No overtime: nobody works more than the target hours (all methods and scenarios).",
          "Group decision; working fewer hours is allowed (unused hours) and costs fairness points."),
         ("Cost", "Personnel cost = contract wage of everyone on the payroll (also during leave) + allowances for nights, Late and weekends (table 9.16).",
-         "Feedback: people on leave also cost money. Year = 13 x 4 weeks."),
-        ("Cost", f"Budget check against the EWMA budget of case B at 66% service level (P26-P29, total {sum(I['budget'].values()) / 1e6:.2f} M EUR).",
-         "Links to the budget question of cases B and D; replaces the earlier budget at 60%."),
+         "People on leave also cost money. Year = 13 x 4 weeks."),
+        ("Cost", "Budget check against the budget of case B: each department against its 66% need (P26-P29), the hospital "
+                 f"total against the full budget incl. the central reserve (P34): {sum(I['budget'].values()) + I.get('budget_reserve', 0):,.0f} EUR.",
+         "Same budget as cases B and D and the report."),
         ("Cost", "Wages per shift from P20-P24 (table 9.16): type 1 Early 160, Late 132, Night 216 EUR; type 2 = 75%; weekend x 1.35.",
          "Same wages as cases C and D."),
         ("Cost", "Nurses in the floating pool stay on the payroll: their contract wages are added to the personnel cost of their own department.",
-         "Feedback: nobody is dismissed; the pool is part of the real cost against the budget."),
+         "Nobody is dismissed; the pool is part of the real cost against the budget."),
         ("Roster lines", "Policy S1 of case D: 5 days on, 2 days off, no identical weekend. Step 1: exactly Q lines per shift, spread as evenly as "
                          "possible over the start days with at least P every day. Step 2: split over type 1 and 2 at the lowest wage cost, with the "
                          "same number of lines per start day; Mon-Fri lines go to type 2 for every type 2 nurse with 'no weekend shifts'.",
@@ -885,15 +887,18 @@ def keuzes(res):
                   "the fewest lines goes first (e.g. 'no weekend shifts': only Mon-Fri).",
          "Type 1 nurses are scarce and nights are the hardest to fill."),
         ("Giano", f"A nurse without a line in her own department is first transferred to an open line elsewhere; the floating pool stays below {100 * I['max_floating']:.0f}%.",
-         "Feedback: keep floating nurses to a minimum; a transfer saves a new hire."),
+         "Floating nurses are kept to a minimum; a transfer saves a new hire."),
         ("Giano", f"A transfer has a one-off reorientation cost = {int(I['herorient_diensten'])} shifts x 8 hours x [(1 - {I['herorient_productiviteit']:.2f}) x base hourly wage + {I['herorient_begeleiding']:.2f} x base hourly wage of type 1]: about 300 EUR for type 2 and 360 EUR for type 1.",
          "Gnanlet & Gilland (2014), European Journal of Operational Research 238(1): lower productivity when nurses work in another unit. Shown separately in E3, not in the yearly cost."),
         ("Giano", "New hires: employment rate = remaining budget, rounded to 0.25 (at least 0.5); preference 5 for every shift.",
          "Section 6.4: new nurses are 'all equal and indifferent'."),
         ("Monthly roster", "28 days; hard rules: one shift per day, leave, contract rules, at most 6 working days per week and in a row, no Early or Late after a Night, "
-                           f"at most {int(L.get('P30') or 0)} Night shifts in a row (P30).",
+                           f"at most {int(L.get('P30') or 0)} Night shifts in a row (P30)"
+                           + (f"; at least {int(L.get('P33') or 0)} days off after a series of Night shifts (P33, exact ILP only)." if L.get('P33') else "."),
          "Section 6.2 and the course template. Night limit: incident risk rises 6%, 17% and 36% on the 2nd, 3rd and 4th night "
-         "in a row [S9]; HSE advises 2-3 nights in a row [S15]. E9 tests 2, 3, 4 and no limit."),
+         "in a row [S9]; HSE advises 2-3 nights in a row [S15]. E9 tests 2, 3, 4 and no limit. Rest after nights: HSE advises "
+         "at least 2 full days off after a night series [S15]; the Dutch Working Hours Act requires 46 hours [S16]. "
+         "Added after the group noticed 'nights - 1 day off - nights' patterns; the heuristics do not follow this rule."),
         ("Monthly roster", "Coverage target per shift = roster target R = MIN(P, MAX(N, ROUNDUP(N / (1 - margin)))). Margin = sickness (P31) + "
                            "the plannable absence (P32) that is not yet blocked as leave in this month's roster (new hires: none yet). "
                            "Every nurse above R counts as overstaffing.",
@@ -913,13 +918,13 @@ def keuzes(res):
          "Small moves that keep all hard rules; the best roster found is kept."),
         ("Methods", f"Exact ILP stops within {100 * I['mip_gap']:.1f}% of the optimum or after {int(I['ilp_tijdslimiet'])} s per roster "
                     "(extra rosters in E8 and E9: 30 s).",
-         "Feedback: optimality gap of 0.2 to 0.5%. With the larger staffing, department D needs hours to prove 0.5%; after 300 s the gap is about 2%."),
+         "Optimality gap of 0.5%. With the final staffing every department reaches 0.5% within 300 s (gaps 0.14-0.41%, E9 Sensitivity)."),
         ("Trade-offs", f"E7: {int(I['sweep_runs'])} rosters with random weights for cost, patient care, preferences and the cyclic roster; the model decides which new hires it uses.",
-         "Feedback: vary the weights many times and show what a point of satisfaction costs."),
+         "The weights are varied many times to show what a point of satisfaction costs."),
         ("Trade-offs", "Price of a point = slope of the efficient frontier (regression over the Pareto-efficient rosters without shortage).",
          "Only Pareto-efficient rosters are real choices."),
         ("Scenarios", "E8: raw demand from -10% to +25% (requirements recalculated with the literature buffers), and 5% extra absence.",
-         "Feedback: treat demand as fixed first, then show what happens when it changes."),
+         "Demand is treated as fixed first; E8 shows what happens when it changes."),
         ("Scenarios", "E9: literature buffer scenarios: absence factor 1.22 (NHS standard [S12]), 1.27 (RCN [S13]), " f"{factor:.3f} (base) and "
                       "1.34 (NHS practice [S12]); handover 30 instead of 20 minutes [S10]; long-term sickness included (P6 = 1); "
                       "fatigue fully counted in N (P17 = 1).",

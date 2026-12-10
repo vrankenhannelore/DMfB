@@ -13,7 +13,9 @@ We hebben alles in Python opgelost in plaats van met de C++-template van de curs
 | Bestand | Inhoud |
 |---|---|
 | `Case_E.xlsx` | Alle inputs en resultaten in één Excel (Engels). Begin bij het blad `Overview`. |
-| `Case_E_inleverbestand.xlsx` | Het invulbestand van de cursus, automatisch ingevuld met onze roosters. |
+| `Case_E_input_template.xlsx` | **In te dienen in de map "Case E Output".** Enkel de 16 bladen van het invulbestand van de cursus, in het eigen bestand van de cursus (formaat ongewijzigd, niets toegevoegd), zodat de simulator het kan lezen. |
+| `Case_E_inleverbestand.xlsx` | **Volledige resultaten (map "All Models", bron van data-appendix E).** De 16 bladen van het invulbestand van de cursus (ingevuld met onze resultaten), gevolgd door enkel de bladen met extra analyses (Assumptions, Inputs A-D, Parameters, Literature buffers, E0-E9). Overview, Nurses en Preferences staan er niet in (zelfde info als de cursusbladen). |
+| `maak_inleverbestand.py` | Maakt beide bestanden opnieuw uit `Case_E.xlsx` zonder het model opnieuw op te lossen: `python maak_inleverbestand.py`. `case_e.py` doet deze stap ook zelf op het einde. |
 | `Case_E_uitleg.pdf` | Uitleg bij de Excel. Let op: nog geschreven voor de oude buffer van 25%, nog niet bijgewerkt. |
 | `bouw_inputs.py` | Verzamelt de inputs uit de bronbestanden en zet ze in Excel. |
 | `case_e.py` | Het model zelf. |
@@ -63,6 +65,7 @@ Vanaf dan leest `case_e.py` enkel nog die Excel. Zo staat elke input op één zi
   - X = het minimum aantal type-1-lijnen zodat elke dag één type 1 aanwezig is.
 - **Roosterdoel R** (`roostermarge`, `roosterdoel`). Het maandrooster plant niet P maar R = MIN(P, MAX(N, ⌈N / (1 − marge)⌉)). De marge = onvoorziene afwezigheid (ziekte, P31 = 7,2%) + het deel van de planbare afwezigheid (verlof, feestdagen, opleiding, eindeloopbaan, P32 = 16,7%) dat nog niet als verlofdag (score 100) in het rooster staat. Nieuwe aanwervingen hebben nog geen verlof in het rooster. Zo telt het verlof van deze maand niet dubbel. Met `rooster_marge = 0` in `Parameters` plant het model opnieuw P.
 - **Maximaal aantal nachten na elkaar** (P30 = 3). Geldt als harde regel in elke methode: startrooster, verticaal, automatisch (DP en ruilen), simulated annealing en het ILP. 0 = geen grens.
+- **Minstens 2 vrije dagen na een reeks nachten** (P33 = 2, bronnen [S15] HSE en [S16] Nederlandse Arbeidstijdenwet art. 5:8: 46 uur rust na 3 of meer nachten). Toegevoegd op 9 december na de opmerking van Arne over patronen 'nachten - 1 dag vrij - nachten'. Geldt alleen in het exacte ILP; de heuristieken volgen deze regel niet. Is het ILP-rooster haalbaar, dan wordt het altijd gehouden. 0 = regel uit.
 - **E0 – Het huidige rooster** (`analyse_oud_rooster`). Vergelijkt het huidige 12-uursrooster met de eis.
 - **E1 – Roosterlijnen** (`roosterlijnen`). Twee stappen: eerst precies Q lijnen per dienst zodat elke dag minstens P ingepland is, met zo weinig mogelijk overbezetting; daarna de goedkoopste verdeling over type 1 en type 2. Per dienst minstens max(X, 25% van Q) type-1-lijnen. Er komen evenveel type-2-lijnen van maandag tot vrijdag als er type-2-verpleegkundigen zijn die geen weekenddiensten mogen doen.
 - **E2–E3 – Toewijzing van Giano** (`fte_budget`, `giano_stap12`, `giano_alle`). Verdeelt eerst het FTE-budget over de lijnen (stap 0). Daarna krijgt elke verpleegkundige een lijn met het scoresysteem uit de case (stap 1–3). Bij gelijke score gaat de lijn eerst naar wie het minst andere opties heeft, zodat bv. iemand zonder weekenddiensten zijn maandag-tot-vrijdaglijn krijgt. Wie in zijn eigen departement geen plaats heeft, wordt eerst overgeplaatst naar een open lijn elders, vóór we extern aanwerven. `ilp_toewijzing` is een exact model als vergelijkingspunt.
@@ -76,7 +79,7 @@ Vanaf dan leest `case_e.py` enkel nog die Excel. Zo staat elke input op één zi
 - **E7 – Gewichtensweep** (`gewichtensweep`, `prijs_per_punt`, `kies_alternatieven`). 500 roosters met telkens andere gewichten voor kost, patiëntenzorg, voorkeuren en het cyclische rooster. Daaruit halen we wat een extra punt tevredenheid kost en vijf richtingen voor het management. De roosters worden bewaard in `e7_sweep_results.json`, samen met de roosterlijnen waarmee ze gemaakt zijn.
 - **E8 – Vraaggevoeligheid** (`vraag_scenario`). Wat gebeurt er met dezelfde staffing als de vraag stijgt of daalt?
 - **E9 – Gevoeligheid** (`gevoeligheid_literatuur`, `gevoeligheid_giano`, `gevoeligheid_type1`, `gevoeligheid_nachten`, `gevoeligheid_onder_N`). Eerst de scenario's voor de literatuurbuffers: afwezigheidsfactor 1,22 (NHS), 1,27 (RCN), 1,314 (basis) en 1,34 (NHS-praktijk), een overdracht van 30 minuten, langdurige ziekte meegeteld (P6 = 1) en vermoeidheid volledig in N (P17 = 1). Elk scenario doorloopt opnieuw lijnen, toewijzing en rooster. Daarna de gevoeligheid van onze eigen keuzes bij Giano, het type-1-minimum en het maximum aantal nachten na elkaar (2, 3, 4 of geen grens; `gevoeligheid_nachten`), en voor B en D het exacte rooster met en zonder de extra straf onder N.
-- **Inleverbestand** (`schrijf_inleverbestand`). Vult het invulbestand van de cursus met onze cyclische roosters, voorkeuren, regels en maandroosters.
+- **Inleverbestand** (`schrijf_inleverbestand` + `maak_inleverbestand.py`). Vult het invulbestand van de cursus met onze cyclische roosters, voorkeuren, regels en maandroosters en voegt daarna de bladen met extra analyses van `Case_E.xlsx` toe. `maak_sjabloon` schrijft daarnaast `Case_E_input_template.xlsx` met enkel de 16 cursusbladen. `Case_E.xlsx` blijft het werkbestand van de code (invoer + alle resultaten).
 - `los_op` voert alle stappen na elkaar uit; `main` start het geheel en schrijft de resultaten weg.
 
 ### 3. Resultaten wegschrijven (`excel_export.py`)
@@ -96,7 +99,7 @@ Maakt in `Case_E.xlsx` een blad per stap (`E0 Current roster` tot `E9 Sensitivit
 - Een score 100 in de voorkeurmatrix betekent verlof of een gevraagde vrije dag. Die wordt altijd toegekend, zoals de case zegt.
 - "No early shifts", "Only late shifts" en "No weekend shifts" zijn harde contractregels. "Preference for …" is een wens die al in de voorkeurscores zit.
 - Niemand werkt overuren. Minder werken dan het contract mag wel; die uren worden betaald maar niet ingepland ("onbenutte uren").
-- Maximaal 6 werkdagen per week en op rij, maximaal 3 nachten na elkaar, en nooit een Early of Late na een Night. De cyclische lijnen van case D hebben 5 nachten op rij; het rooster knipt die op.
+- Maximaal 6 werkdagen per week en op rij, maximaal 3 nachten na elkaar, en nooit een Early of Late na een Night. In het ILP ook minstens 2 vrije dagen na een reeks nachten. De cyclische lijnen van case D hebben 5 nachten op rij; het rooster knipt die op.
 - Iemand met een contract van x% moet ongeveer x% van 160 uur per 4 weken werken. Vraagt iemand meer vrije dagen dan zijn contract geeft, dan is dat vakantie en dalen zijn doeluren.
 - Nieuwe aanwervingen staan overal onverschillig (score 5), zoals de case voorstelt.
 
@@ -109,7 +112,7 @@ Maakt in `Case_E.xlsx` een blad per stap (`E0 Current roster` tot `E9 Sensitivit
 **Doelfunctie en kost**
 - Bovenop de straf onder R (100) krijgt elke verpleegkundige onder N een extra straf van 1000 (eigen keuze). Zo vermijdt het model eerst echte tekorten en gebruikt het pas daarna marge.
 - Gewichten uit tabel 9.18: 100 per ontbrekende verpleegkundige (onder R), 1 per voorkeurpunt, 20 per verpleegkundige te veel, 5 per 8 uur afwijking van de doeluren. Het gewicht voor het cyclische rooster ("to be decided") hebben we op 1 gezet: de planner is er maar "slightly interested" in.
-- Personeelskost = het contractloon van iedereen op de loonlijst, ook tijdens verlof, plus de toeslagen voor nacht, Late en weekend (tabel 9.16), plus de kost van de floating pool. Een jaar = 13 × 4 weken. De Excel toetst tegen het budget uit het literatuurbestand (EWMA 66%, samen 8,04 M€); het rapport toetst tegen het budget van case B (8,07 M€).
+- Personeelskost = het contractloon van iedereen op de loonlijst, ook tijdens verlof, plus de toeslagen voor nacht, Late en weekend (tabel 9.16), plus de kost van de floating pool. Een jaar = 13 × 4 weken. De Excel en het rapport toetsen tegen het budget van case B: elk departement tegen zijn nood bij 66% (P26–P29), het ziekenhuis tegen het volledige budget met de centrale reserve (P34), samen € 8.066.139.
 - Het exacte model stopt binnen 0,5% van het optimum of na 300 seconden per rooster. Departement D haalt die 0,5% pas na uren; na 300 s zit het op ongeveer 2%. In E8 en E9 geldt hoogstens 30 seconden per rooster, in de gewichtensweep 20 seconden.
 
 De volledige lijst staat in het blad `Assumptions` van de Excel.
@@ -118,13 +121,13 @@ De volledige lijst staat in het blad `Assumptions` van de Excel.
 
 | Departement | Lijnen | Aanwervingen (FTE) | Pool | Roosterdoel R (E/L/N) | Gebruikte marge (onder R) | Onder N: diensten / verpleegkundigen | Kost incl. pool per jaar | % budget case B (€ 8.066.139) |
 |---|---|---|---|---|---|---|---|---|
-| A | 51 | 24 (19,00) | 0 | 12/13/9 | 0 | 0 / 0 | 2,04 M€ | |
-| B | 33 | 13 (9,75) | 1 | 8/8/5 | 0 | 0 / 0 | 1,31 M€ | |
-| C | 26 | 3 (2,25) | 1 | 7/7/4 | 3 | 0 / 0 | 1,16 M€ | |
-| D | 44 | 3 (2,25) | 0 | 10/10/8 | 19 | 2 / 2 | 1,69 M€ | |
-| Totaal | 154 | 43 (33,25) | 2 | | 22 | 2 / 2 | 6,20 M€ | 76,9% |
+| A | 51 | 24 (19,00) | 0 | 12/13/9 | 0 | 0 / 0 | 2,04 M€ | 85,2% |
+| B | 33 | 13 (9,75) | 1 | 8/8/5 | 0 | 0 / 0 | 1,31 M€ | 77,9% |
+| C | 26 | 3 (2,25) | 1 | 7/7/4 | 3 | 0 / 0 | 1,17 M€ | 83,4% |
+| D | 44 | 3 (2,25) | 0 | 10/10/8 | 19 | 2 / 2 | 1,69 M€ | 67,2% |
+| Totaal | 154 | 43 (33,25) | 2 | | 22 | 2 / 2 | 6,21 M€ | 77,0% |
 
-(Run van 9 december op branch `claude/project-thread-skrxi7`. De Excel toetst per departement nog tegen het EWMA-budget P26–P29 (samen 77,2%); het rapport toetst tegen het budget van case B.)
+(Finale run van 9 december, met de regel van 3 nachten en 2 vrije dagen na nachten. Departementen tegen hun eigen budget van case B, het totaal tegen € 8.066.139.)
 
 - Zonder vermoeidheid in N geven de literatuurbuffers 154 roosterlijnen (A 51, B 33, C 26, D 44), 10 meer dan de 144 van case D en 28 minder dan de 182 van de vorige versie. 4 verpleegkundigen worden overgeplaatst naar A; de floating pool is 2 personen.
 - Het maandrooster plant het roosterdoel R in plaats van P: de marge is 15,7% (D) tot 20,2% (A), want A heeft veel nieuwe aanwervingen zonder verlof in het rooster.

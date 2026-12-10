@@ -66,11 +66,11 @@ def vertaal_stipulatie(tekst):
 
 
 def bron_abcd():
-    """Newest version of the case A-D workbook (CURRENTCase_ABCD.xlsx or Case_ABCD_v2_fixesC.xlsx, also as a '(1)' copy)."""
+    """Newest version of the case A-D workbook (Case_ABCD.xlsx, CURRENTCase_ABCD.xlsx or Case_ABCD_v2_fixesC.xlsx, also as a '(1)' copy)."""
     kandidaten = [f for f in os.listdir(BRON)
-                  if re.fullmatch(r"(CURRENTCase_ABCD|Case_ABCD_v2_fixesC)( \(\d+\))?\.xlsx", f)]
+                  if re.fullmatch(r"(Case_ABCD|CURRENTCase_ABCD|Case_ABCD_v2_fixesC)( \(\d+\))?\.xlsx", f)]
     if not kandidaten:
-        raise FileNotFoundError(f"CURRENTCase_ABCD.xlsx not found in {BRON}.")
+        raise FileNotFoundError(f"Case_ABCD.xlsx not found in {BRON}.")
     return os.path.join(BRON, max(kandidaten, key=lambda f: os.path.getmtime(os.path.join(BRON, f))))
 
 
@@ -246,7 +246,7 @@ def schrijf_literatuur(wb, lit, loon_916, t1_ref):
         srows.append([d, f"=SUM(M{a}:M{b})", lit["lijnen_d"][d], None, f"=SUM(O{a}:O{b})", f"=SUM(J{a}:J{b})",
                       f"=SUM(L{a}:L{b})", kost, f"={R('P' + str(26 + i))}", None, None])
     r = tabel(ws, r, ["Dept", "Lines, literature", "Lines, Case D", "Difference", "Type-1 lines", "Minimum present per day (N)",
-                      "Scheduled per day (P)", "Wage cost of the lines per year (€)", "Budget 2026, EWMA 66% (€)",
+                      "Scheduled per day (P)", "Wage cost of the lines per year (€)", "Budget 2026, case B (€)",
                       "% of budget", "Budget left (€)"], srows + [["Total"]],
               fmt=[None, "0", "0", "0", "0", "0", "0", EUR, EUR, PCT, EUR])
     for i in range(len(DEPTS) + 1):
@@ -254,7 +254,8 @@ def schrijf_literatuur(wb, lit, loon_916, t1_ref):
         if i == len(DEPTS):
             for c in (2, 3, 4, 5, 6, 7, 8, 9, 11):
                 kl = openpyxl.utils.get_column_letter(c)
-                cel = ws.cell(rr, c, f"=SUM({kl}{r0s + 1}:{kl}{rr - 1})")
+                reserve = f"+{R('P34')}" if (c == 9 and "P34" in ref) else ""  # total incl. central reserve
+                cel = ws.cell(rr, c, f"=SUM({kl}{r0s + 1}:{kl}{rr - 1}){reserve}")
                 cel.font = VET
                 cel.number_format = ws.cell(rr - 1, c).number_format
             ws.cell(rr, 1).font = VET
@@ -300,7 +301,7 @@ def main():
                  f"'{BLAD['lit']}'; the case C and D tables below are only shown for comparison.")
 
     c_ov = abc["C_Overview"]
-    r0 = zoek_rij(c_ov, "Staffing requirement (nurses per 3-hour block")
+    r0 = zoek_rij(c_ov, "Staffing requirement (nurses per 3")
     blokken = [c_ov.cell(r0 + 1, k).value for k in range(2, 10)]
     vraag = [[c_ov.cell(r0 + 2 + i, 1).value] + [c_ov.cell(r0 + 2 + i, k).value for k in range(2, 11)] for i in range(4)]
     r = kopje(ws, r, "Case A: nurses needed per 3-hour block (peak day, service level 66%)")
@@ -309,7 +310,7 @@ def main():
     b_ov = abc["B_Overview"]
     rb = zoek_rij(b_ov, "Proposed budget 2026")
     budget = {d: round(b_ov.cell(rb, 2 + i).value, 2) for i, d in enumerate(DEPTS)}
-    r = kopje(ws, r, "Case B: proposed budget 2026 (60% with 90% certainty), for comparison; case E uses the EWMA budget P26-P29")
+    r = kopje(ws, r, "Case B: proposed budget 2026 per department (66% need), used in case E as P26-P29; with the central reserve P34 the total is 60% with 90% certainty")
     r = tabel(ws, r, ["Department", "Budget 2026"], [[d, budget[d]] for d in DEPTS], fmt=[None, EUR])
 
     rc = zoek_rij(c_ov, "Recommended: mix")
@@ -406,15 +407,15 @@ def main():
     fb = [("herorient_diensten", 3, "Own choice: 3 shifts of 8 hours", "0"),
           ("herorient_productiviteit", 0.5, "Gnanlet & Gilland (2014)", PCT0),
           ("herorient_begeleiding", 0.25, "Own choice: guided by a type 1 colleague", PCT0),
-          ("float_productiviteit", 0.75, "Prepared for case F (not used yet)", PCT0),
-          ("max_floating", 0.02, "Feedback: about 2%", PCT0),
+          ("float_productiviteit", 0.75, "Used in case F (float unit, case_f.py), not in case E", PCT0),
+          ("max_floating", 0.02, "Own choice: small floating pool (at most 2% of the nurses)", PCT0),
           ("overuren_factor", 1, "Own choice", DEC2),
-          ("mip_gap", 0.005, "Feedback: 0.5%", "0.0%"),
-          ("ilp_tijdslimiet", 300, "Own choice: department D needs hours to reach the 0.5% gap; 300 s gives about 2%", "0"),
+          ("mip_gap", 0.005, "Own choice: gap of 0.5%", "0.0%"),
+          ("ilp_tijdslimiet", 300, "Own choice: with the final staffing every department reaches the 0.5% gap within 300 s (0.14-0.41%, E9)", "0"),
           ("sa_iteraties", 2000000, "Own choice", "#,##0"),
           ("sa_T0", 20, "Own choice", "0.0"),
           ("sa_Teind", 0.05, "Own choice", DEC2),
-          ("sweep_runs", 500, "Feedback: many rosters", "0"),
+          ("sweep_runs", 500, "Own choice: many rosters for a stable trade-off curve", "0"),
           ("sweep_dept", "A", "Pilot department", None)]
     r0 = r
     tabel(ws, r, ["Parameter", "Value", "Source"], [[PARAM_LABELS[k], v, b] for k, v, b, _ in fb])
